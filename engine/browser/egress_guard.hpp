@@ -18,6 +18,7 @@
 //  - Listens on 127.0.0.1 only, ephemeral port, bounded concurrent tunnels.
 //  - Counters for diagnostics; denied targets are never logged with secrets
 //    (only host:port, which the host itself typed or the page requested).
+//
 #include <atomic>
 #include <cstdint>
 #include <memory>
