@@ -256,7 +256,7 @@ Ajouté le 22 décembre 2026, d'après les décisions du porteur du projet. **En
 | 2 | Interface | Moteur C++ pour l'ordinateur, **supérieur au web**. Client web construit sur le même cœur C++ (8.6) |
 | 3 | Messagerie | **Serveur maison**, protocole propriétaire. Matrix est abandonné |
 | 4 | Licence | **Propriétaire**, tous droits réservés |
-| 5 | Nom | **Tatou**, nom de travail à confirmer (8.3) |
+| 5 | Nom | **Tatou**, validé le 22 décembre 2026 (8.3) |
 | 6 | Modèle | **Telegram** pour la messagerie, **WhatsApp** pour les statuts seulement |
 | 7 | Interface graphique | SDL3 et ImGui pour débuter, puis **framework maison** (8.9) |
 
@@ -271,7 +271,7 @@ Ajouté le 22 décembre 2026, d'après les décisions du porteur du projet. **En
 
 | Nom | Domaines vérifiés le 22 décembre 2026 | Avis |
 |---|---|---|
-| **Tatou** | `tatou.chat` sans enregistrement trouvé ; `tatou.app` pris | **Choix proposé** |
+| **Tatou** | `tatou.chat` sans enregistrement trouvé ; `tatou.app` pris | **Nom retenu** |
 | Sapajou (un singe) | `sapajou.app` sans enregistrement trouvé ; `sapajou.com` pris | Second choix, plus rare mais plus long |
 | Hibou | `hibou.app` et `hibou.chat` pris | Écarté |
 | Gnou | `gnou.app` sans enregistrement trouvé | Confusion avec GNU |
@@ -433,7 +433,7 @@ Les portes de la section 7 restent la règle : on n'avance pas tant que la préc
 
 | Question | Proposition |
 |---|---|
-| Le nom Tatou est-il retenu ? | Oui, sous réserve de la recherche de marque |
+| Le nom Tatou est-il libre de droits ? | Recherche de marque à faire avant toute communication |
 | Qui détient les droits ? | Une personne ou une société, à nommer dans la licence |
 | Comment gagner de l'argent ? | Messagerie gratuite ; offre payante pour les développeurs (relais, durée, taille d'équipe) |
 | Qui paie les serveurs et relais ? | Budget à chiffrer avant l'étape 5 : un partage à 2 Mb/s consomme environ 0,9 Go par heure et par invité |
