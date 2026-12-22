@@ -75,13 +75,15 @@ rem control post and the tests link the session models and the LAN networking.
 set "CORE_SOURCES=engine/core/random.cpp engine/core/digest.cpp engine/core/mac.cpp engine/core/secrets.cpp engine/core/format.cpp engine/diagnostics/audit.cpp engine/discovery/process_tree.cpp engine/discovery/terminal_classifier.cpp engine/discovery/monitor.cpp engine/service_registry/registry.cpp engine/port_allocator/port_allocator.cpp engine/platform/socket.cpp engine/platform/windows/windows_platform.cpp"
 set "MODEL_SOURCES=engine/session/session.cpp engine/messaging/messaging.cpp engine/protocol/envelope.cpp engine/resource_manager/resource.cpp"
 set "NET_SOURCES=engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server.cpp engine/net/guest_client.cpp engine/net/proxy.cpp engine/net/transport.cpp engine/net/transport_tls.cpp engine/net/chat_hub.cpp"
+set "TRANSFER_SOURCES=engine/transfer/safe_path.cpp engine/transfer/random_file.cpp engine/transfer/relay.cpp engine/transfer/transfer.cpp"
+set "NODE_SOURCES=engine/node/json.cpp engine/node/store.cpp engine/node/http.cpp engine/node/gateway.cpp engine/node/local_services.cpp engine/node/node.cpp engine/node/web_assets.cpp"
 rem Moteur navigateur reel (fabrique WebView2 + repli gere) : poste de commande et tests.
 set "BROWSER_SOURCES=engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp engine/share/media_wire.cpp engine/share/share_host.cpp engine/share/share_guest.cpp"
 rem Design system DevLink : themes.cpp porte les palettes DevDark/DevLight.
 set "UI_SOURCES=app/desktop_ui/design_system/themes.cpp app/desktop_ui/design_system/typography.cpp app/desktop_ui/design_system/window_icon_data.cpp"
 set "IMGUI_SOURCES=imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp backends/imgui_impl_sdl3.cpp backends/imgui_impl_sdlrenderer3.cpp"
-set "TEST_SOURCES=tests/unit/test_main.cpp tests/integration/platform_tests.cpp tests/integration/browser_pipeline_tests.cpp tests/integration/share_pipeline_tests.cpp tests/integration/desktop_e2e_tests.cpp"
-set "HEADERS=engine/share/view_mapping.hpp engine/share/share_policy.hpp engine/share/media_wire.hpp engine/share/share_host.hpp engine/share/share_guest.hpp engine/browser/cdp_json.hpp engine/browser/egress_guard.hpp engine/media/jpeg_decoder.hpp engine/media/jpeg_codec.hpp engine/browser/browser.hpp engine/browser/remote_frame.hpp engine/media/frame_queue.hpp engine/browser/url_origin.hpp engine/browser/webview2_backend.hpp engine/core/clock.hpp engine/core/digest.hpp engine/core/format.hpp engine/core/mac.hpp engine/core/random.hpp engine/core/result.hpp engine/core/secrets.hpp engine/core/text.hpp engine/core/types.hpp engine/diagnostics/audit.hpp engine/discovery/monitor.hpp engine/discovery/process_tree.hpp engine/discovery/terminal_classifier.hpp engine/messaging/messaging.hpp engine/net/chat.hpp engine/net/chat_hub.hpp engine/net/discovery.hpp engine/net/guest_client.hpp engine/net/host_server.hpp engine/net/proxy.hpp engine/net/transport.hpp engine/net/wire.hpp engine/platform/connection_pool.hpp engine/platform/native.hpp engine/platform/platform.hpp engine/platform/socket.hpp engine/port_allocator/port_allocator.hpp engine/protocol/envelope.hpp engine/resource_manager/resource.hpp engine/service_registry/registry.hpp engine/session/session.hpp engine/platform/windows/windows_platform.hpp engine/platform/windows/winsock.hpp"
+set "TEST_SOURCES=tests/unit/test_main.cpp tests/integration/platform_tests.cpp tests/integration/browser_pipeline_tests.cpp tests/integration/share_pipeline_tests.cpp tests/integration/desktop_e2e_tests.cpp tests/integration/transfer_tests.cpp tests/unit/node_store_tests.cpp tests/unit/node_fuzz_tests.cpp"
+set "HEADERS=engine/transfer/random_file.hpp engine/transfer/relay.hpp engine/transfer/safe_path.hpp engine/transfer/secure_pipe.hpp engine/transfer/transfer.hpp engine/node/gateway.hpp engine/node/http.hpp engine/node/json.hpp engine/node/local_services.hpp engine/node/node.hpp engine/node/store.hpp engine/share/view_mapping.hpp engine/share/share_policy.hpp engine/share/media_wire.hpp engine/share/share_host.hpp engine/share/share_guest.hpp engine/browser/cdp_json.hpp engine/browser/egress_guard.hpp engine/media/jpeg_decoder.hpp engine/media/jpeg_codec.hpp engine/browser/browser.hpp engine/browser/remote_frame.hpp engine/media/frame_queue.hpp engine/browser/url_origin.hpp engine/browser/webview2_backend.hpp engine/core/clock.hpp engine/core/digest.hpp engine/core/format.hpp engine/core/mac.hpp engine/core/random.hpp engine/core/result.hpp engine/core/secrets.hpp engine/core/text.hpp engine/core/types.hpp engine/diagnostics/audit.hpp engine/discovery/monitor.hpp engine/discovery/process_tree.hpp engine/discovery/terminal_classifier.hpp engine/messaging/messaging.hpp engine/net/chat.hpp engine/net/chat_hub.hpp engine/net/discovery.hpp engine/net/guest_client.hpp engine/net/host_server.hpp engine/net/proxy.hpp engine/net/transport.hpp engine/net/wire.hpp engine/platform/connection_pool.hpp engine/platform/native.hpp engine/platform/platform.hpp engine/platform/socket.hpp engine/port_allocator/port_allocator.hpp engine/protocol/envelope.hpp engine/resource_manager/resource.hpp engine/service_registry/registry.hpp engine/session/session.hpp engine/platform/windows/windows_platform.hpp engine/platform/windows/winsock.hpp"
 rem En-tetes du poste de commande : ils incluent <imgui.h>, donc leur sonde
 rem d'independance recoit les memes chemins -isystem que sa compilation reelle.
 set "UI_HEADERS=app/desktop_ui/design_system/tokens.hpp app/desktop_ui/design_system/themes.hpp app/desktop_ui/design_system/typography.hpp app/desktop_ui/design_system/icons.hpp app/desktop_ui/design_system/components.hpp app/desktop_ui/design_system/layout.hpp app/desktop_ui/design_system/window_icon_data.hpp"
@@ -962,6 +964,10 @@ exit /b 0
 call :cpp "%~1" || exit /b
 set "BROWSER_OBJECTS=%BROWSER_OBJECTS% "%OBJECT%""
 exit /b 0
+:node_one
+call :cpp "%~1" || exit /b
+set "NODE_OBJECTS=%NODE_OBJECTS% "%OBJECT%""
+exit /b 0
 :ui_one
 call :cpp "%~1" || exit /b
 set "UI_OBJECTS=%UI_OBJECTS% "%OBJECT%""
@@ -1125,6 +1131,7 @@ set "MODEL_OBJECTS="
 set "NET_OBJECTS="
 set "GUI_OBJECTS="
 set "BROWSER_OBJECTS="
+set "NODE_OBJECTS="
 set "UI_OBJECTS="
 set "UI_INCLUDES="
 set "LINK_EXTRA="
@@ -1135,25 +1142,30 @@ call :count_words N_CORE %CORE_SOURCES%
 call :count_words N_MODEL %MODEL_SOURCES%
 call :count_words N_NET %NET_SOURCES%
 call :count_words N_BROWSER %BROWSER_SOURCES%
+call :count_words N_NODE %TRANSFER_SOURCES% %NODE_SOURCES%
 set /a "UNIT_TOTAL=N_CORE" >nul
-if "%ENGINE_FULL%"=="1" set /a "UNIT_TOTAL=N_CORE+N_MODEL+N_NET+N_BROWSER" >nul
+if "%ENGINE_FULL%"=="1" set /a "UNIT_TOTAL=N_CORE+N_MODEL+N_NET+N_BROWSER+N_NODE" >nul
 for %%S in (%CORE_SOURCES%) do (call :core_one "%%S" || exit /b)
 rem Models, networking and the browser engine are compiled once: the desktop
 rem control post and the tests both need them, the CLI monitor links without them.
 if "%ENGINE_FULL%"=="1" (for %%S in (%MODEL_SOURCES%) do (call :model_one "%%S" || exit /b))
 if "%ENGINE_FULL%"=="1" (for %%S in (%NET_SOURCES%) do (call :net_one "%%S" || exit /b))
 if "%ENGINE_FULL%"=="1" (for %%S in (%BROWSER_SOURCES%) do (call :browser_one "%%S" || exit /b))
+if "%ENGINE_FULL%"=="1" (for %%S in (%TRANSFER_SOURCES% %NODE_SOURCES%) do (call :node_one "%%S" || exit /b))
 call :step_done "%UNIT_TOTAL% fichiers"
 
 call :step "Compilation des applications et de l'interface"
 call :count_words N_IMGUI %IMGUI_SOURCES%
 call :count_words N_UI %UI_SOURCES%
 set /a "UNIT_TOTAL=2" >nul
-if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL=2+N_IMGUI+N_UI+1" >nul
+if "%ENGINE_FULL%"=="1" set /a "UNIT_TOTAL=3" >nul
+if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL=3+N_IMGUI+N_UI+1" >nul
 call :cpp app/host_shell/main.cpp || exit /b
 set "HOST_SHELL_O=%OBJECT%"
 call :cpp app/demo_service/main.cpp || exit /b
 set "DEMO_O=%OBJECT%"
+if "%ENGINE_FULL%"=="1" (call :cpp app/node/main.cpp || exit /b)
+set "NODE_O=%OBJECT%"
 if "%CORE_ONLY%"=="1" goto apps_done
 for %%S in (%IMGUI_SOURCES%) do (call :gui_one "%%S" || exit /b)
 set "UI_INCLUDES=-isystem "%IMGUI_ROOT%" -isystem "%IMGUI_ROOT%\backends""
@@ -1174,11 +1186,14 @@ call :step_done "%UNIT_TOTAL% suites"
 call :step "Édition des liens"
 set /a "UNIT_TOTAL=2" >nul
 if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL+=1" >nul
-if "%WITH_TESTS%"=="1" set /a "UNIT_TOTAL+=5" >nul
+if "%ENGINE_FULL%"=="1" set /a "UNIT_TOTAL+=1" >nul
+if "%WITH_TESTS%"=="1" set /a "UNIT_TOTAL+=8" >nul
 set "LINK_OBJECTS=%CORE_OBJECTS% "%HOST_SHELL_O%""
 call :link devlink-monitor CONSOLE || exit /b
 set "LINK_OBJECTS=%CORE_OBJECTS% "%DEMO_O%""
 call :link devlink-demo-service CONSOLE || exit /b
+set "LINK_OBJECTS=%CORE_OBJECTS% %MODEL_OBJECTS% %NET_OBJECTS% %NODE_OBJECTS% "%NODE_O%""
+if "%ENGINE_FULL%"=="1" (call :link ldevlink237 CONSOLE || exit /b)
 if "%CORE_ONLY%"=="1" goto link_tests
 set "LINK_OBJECTS=%CORE_OBJECTS% %MODEL_OBJECTS% %NET_OBJECTS% %BROWSER_OBJECTS% %GUI_OBJECTS% %UI_OBJECTS% "%DESKTOP_O%""
 set "RESOURCE_O=%DIR%\desktop_application.o"
@@ -1200,6 +1215,13 @@ set "LINK_OBJECTS=%TEST_LINK_BASE% "%TEST_OBJ_share_pipeline_tests%""
 call :link devlink-share-tests CONSOLE || exit /b
 set "LINK_OBJECTS=%TEST_LINK_BASE% "%TEST_OBJ_desktop_e2e_tests%""
 call :link devlink-desktop-e2e-tests CONSOLE || exit /b
+set "TEST_LINK_BASE=%CORE_OBJECTS% %MODEL_OBJECTS% %NET_OBJECTS% %NODE_OBJECTS%"
+set "LINK_OBJECTS=%TEST_LINK_BASE% "%TEST_OBJ_transfer_tests%""
+call :link transfer_tests CONSOLE || exit /b
+set "LINK_OBJECTS=%TEST_LINK_BASE% "%TEST_OBJ_node_store_tests%""
+call :link node_store_tests CONSOLE || exit /b
+set "LINK_OBJECTS=%TEST_LINK_BASE% "%TEST_OBJ_node_fuzz_tests%""
+call :link node_fuzz_tests CONSOLE || exit /b
 :link_done
 call :step_done "%UNIT_TOTAL% exécutables"
 
@@ -1455,10 +1477,10 @@ set "PASS=0"
 set "SKIP=0"
 set "CLI_PASS=0"
 set "UI_PASS=0"
-rem 5 suites moteur + 5 controles CLI ; + e2e et 6 controles UI (+1 fenetre native).
-set "UNIT_TOTAL=10"
-if "%CORE_ONLY%"=="0" set "UNIT_TOTAL=17"
-if "%CORE_ONLY%"=="0" if "%NATIVE_UI%"=="1" set "UNIT_TOTAL=18"
+rem 9 suites moteur + 5 controles CLI ; + e2e et 6 controles UI (+1 fenetre native).
+set "UNIT_TOTAL=14"
+if "%CORE_ONLY%"=="0" set "UNIT_TOTAL=21"
+if "%CORE_ONLY%"=="0" if "%NATIVE_UI%"=="1" set "UNIT_TOTAL=22"
 set "TEST_COMMAND="%BIN%\devlink-unit-tests.exe""
 call :expect unit 0 "0 failures" || exit /b
 set "TEST_COMMAND="%BIN%\devlink-platform-tests.exe""
@@ -1469,6 +1491,14 @@ set "TEST_COMMAND="%BIN%\devlink-browser-tests.exe""
 call :expect browser 0 "0 failures" || exit /b
 set "TEST_COMMAND="%BIN%\devlink-share-tests.exe""
 call :expect share 0 "0 failures" || exit /b
+set "TEST_COMMAND="%BIN%\transfer_tests.exe""
+call :expect transfer 0 " 0 failures" || exit /b
+set "TEST_COMMAND="%BIN%\node_store_tests.exe""
+call :expect node-store 0 " 0 failures" || exit /b
+set "TEST_COMMAND="%BIN%\node_fuzz_tests.exe""
+call :expect node-fuzz 0 " 0 failures" || exit /b
+set "TEST_COMMAND="%BIN%\ldevlink237.exe" version"
+call :expect node-version 0 "LDEVLINK237" || exit /b
 set "TEST_COMMAND="%BIN%\devlink-desktop-e2e-tests.exe""
 if "%CORE_ONLY%"=="0" (call :expect desktop-e2e 0 "0 failures" || exit /b)
 set "TEST_COMMAND="%BIN%\devlink-monitor.exe" --help"
@@ -1599,6 +1629,8 @@ if errorlevel 1 exit /b
 call :run copy /y "%BIN%\devlink-monitor.exe" "%STAGE%\DevLink\bin\"
 if errorlevel 1 exit /b
 call :run copy /y "%BIN%\devlink-demo-service.exe" "%STAGE%\DevLink\bin\"
+if errorlevel 1 exit /b
+call :run copy /y "%BIN%\ldevlink237.exe" "%STAGE%\DevLink\bin\"
 if errorlevel 1 exit /b
 call :run copy /y "%BIN%\devlink-desktop.exe" "%STAGE%\DevLink\bin\"
 if errorlevel 1 exit /b

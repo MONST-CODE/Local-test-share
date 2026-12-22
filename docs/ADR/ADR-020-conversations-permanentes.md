@@ -1,6 +1,6 @@
 # ADR-020 — Conversations permanentes, partages temporaires
 
-- **Statut :** VALIDÉ par le propriétaire du produit le 22 décembre 2026. Non implémenté.
+- **Statut :** VALIDÉ par le propriétaire du produit le 22 décembre 2026. Réalisé en local par [ADR-021](ADR-021-noeud-local-et-envoi-direct.md).
 - **Modifie :** ADR-008 (messagerie en mémoire), principe 2.3-6 et exigence FR-MSG-007 du document maître.
 
 ## Contexte

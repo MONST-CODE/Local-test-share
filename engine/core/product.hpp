@@ -24,6 +24,12 @@ inline constexpr std::string_view kProductTagline = "Partage, test et messagerie
 // Il n'est PAS écrit ici : les scripts de build le calculent depuis
 // kProductVersion pour qu'une seule modification suffise, et la sonde vérifie
 // que le PE embarque exactement cette valeur.
+// Mode en ligne (relais par Internet) : écrit et testé, mais VERROUILLÉ. Tant que
+// cette valeur est fausse, le relais et ses clients refusent toute adresse hors de
+// cette machine et du réseau local. L'ouvrir est une décision de publication
+// (serveur loué, domaine, avis juridique), pas un réglage caché.
+inline constexpr bool kOnlineEnabled = false;
+
 inline constexpr std::uint32_t kProtocolMagicStable = 0x504C5054u; // 'PLPT' : fil, pas marque.
 
 } // namespace devlink

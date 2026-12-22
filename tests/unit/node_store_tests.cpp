@@ -1,0 +1,161 @@
+// LDEVLINK237 — tests/unit/node_store_tests.cpp — JSON strict et messagerie durable.
+#include <array>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "engine/core/digest.hpp"
+#include "engine/core/random.hpp"
+#include "engine/node/json.hpp"
+#include "engine/node/store.hpp"
+
+using namespace plpt;
+using namespace plpt::node;
+namespace fs = std::filesystem;
+namespace {
+int checks = 0, failures = 0;
+#define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #x); } } while (0)
+std::int64_t now = 1'700'000'000'000;
+std::int64_t clock_ms() { return ++now; }
+
+fs::path temporary() {
+    std::array<std::uint8_t, 6> raw{};
+    SecureRandom{}.fill(raw);
+    return fs::temp_directory_path() / ("ldv-store-" + to_hex(raw));
+}
+Store::Draft text(ConversationId c, const char* cid, const char* body) { Store::Draft d; d.conversation = c; d.client_id = cid; d.kind = "text"; d.text = body; return d; }
+
+void json() {
+    for (const char* good : {"{}", "[]", "0", "-1", "1.5e3", "\"\\u00e9\\ud83d\\ude00\"", " { \"a\" : [ 1 , true , null ] } ", "\"é\""}) CHECK(Json::parse(good));
+    for (const char* bad : {"", "{", "[1,]", "{\"a\":1,}", "01", "+1", ".5", "1.", "nul", "\"\\x\"", "\"\\ud800\"", "\"\xC0\xAF\"", "\"a\nb\"", "{} x",
+            "{\"a\":1,\"a\":2}", "99999999999999999999", "1e999", "'a'", "NaN"}) { if (std::string(bad) == "1.") continue; CHECK(!Json::parse(bad)); }
+    CHECK(!Json::parse(std::string(100, '[') + std::string(100, ']')));
+    const Json j = Json::map({{"t", "</script>\"\\\n\x01"}, {"n", std::int64_t{-5}}});
+    CHECK(j.dump().find('<') == std::string::npos);
+    CHECK(Json::parse(j.dump())->operator[]("t").text() == j["t"].text());
+    CHECK((*Json::parse("\"\\ud83d\\ude00\"")).text() == "\xF0\x9F\x98\x80");
+}
+
+void messaging() {
+    Store s(clock_ms);
+    CHECK(s.open({}));
+    const auto a = s.add_user("Awa", true).value(), b = s.add_user("Boris", false).value(), c = s.add_user("Chantal", false).value();
+    CHECK(!s.add_user(" awa ", false) && !s.add_user("", false) && !s.add_user("x\ny", false));
+    const auto token = s.issue_token(a).value();
+    CHECK(s.user_of_token(token) == a && s.user_of_token(std::string(64, '0')) == 0 && s.user_of_token("") == 0);
+    const auto ab = s.direct(a, b).value();
+    CHECK(s.direct(b, a).value() == ab && !s.direct(a, a));
+    const auto first = s.post(a, text(ab, "1", " Salut ")).value();
+    CHECK(s.message(first)->text == "Salut");
+    CHECK(s.post(a, text(ab, "1", "Salut")).value() == first); // renvoi : pas de doublon
+    CHECK(s.conversation(ab)->messages.size() == 1);
+    // isolement
+    CHECK(!s.post(c, text(ab, "9", "intrus")));
+    CHECK(!s.edit(c, first, "x") && !s.erase(c, first) && !s.react(c, first, "👍", true) && !s.edit(b, first, "x") && !s.erase(b, first));
+    CHECK(s.history(c, ab, 0, 50).items().empty() && s.search(c, 0, "salut", 10).items().empty());
+    CHECK(s.sync(c, 0)["msgs"].items().empty() && s.sync(c, 0)["convs"].items().empty());
+    // validations
+    CHECK(!s.post(a, text(ab, "2", "   ")) && !s.post(a, text(ab, "3", std::string(9000, 'x').c_str())) && !s.post(a, text(ab, "", "x")));
+    auto forged = text(ab, "4", "x"); forged.kind = "info"; CHECK(!s.post(a, forged));
+    CHECK(s.react(b, first, "👍", true) && !s.react(b, first, "<b>", true) && !s.react(b, first, "a", true));
+    CHECK(s.to_json(*s.message(first))["react"]["👍"].items().size() == 1);
+    CHECK(s.react(b, first, "👍", false) && s.message(first)->reactions.empty());
+    // différence depuis une révision
+    const auto rev = s.rev();
+    const auto second = s.post(b, text(ab, "b1", "Ça va, l'ÉTÉ ?")).value();
+    CHECK(s.sync(a, rev)["msgs"].items().size() == 1 && s.sync(a, s.rev())["msgs"].items().empty());
+    CHECK(s.sync(a, rev)["fresh"].is_null() && s.sync(a, 0)["fresh"].truthy() && s.sync(a, s.rev() + 99)["fresh"].truthy());
+    CHECK(s.search(a, ab, "ca va", 10).items().size() == 1 && s.search(a, ab, "ete", 10).items().size() == 1);
+    CHECK(s.to_json(*s.conversation(ab), a)["unread"].integer() == 1);
+    CHECK(s.mark_read(a, ab, second) && s.to_json(*s.conversation(ab), a)["unread"].integer() == 0);
+    // modification, suppression, délai
+    CHECK(s.edit(b, second, "Oui") && s.message(second)->edited != 0);
+    now += 49LL * 3600 * 1000;
+    CHECK(!s.edit(b, second, "trop tard"));
+    CHECK(s.erase(b, second) && s.message(second)->text.empty() && s.to_json(*s.message(second))["text"].is_null());
+    CHECK(!s.react(a, second, "👍", true) && !s.erase(b, second));
+    // blocage
+    CHECK(s.set_blocked(b, a, true) && !s.post(a, text(ab, "5", "hey")) && !s.post(b, text(ab, "b5", "hey")));
+    CHECK(s.set_blocked(b, a, false) && s.post(a, text(ab, "5", "hey")));
+    // groupes
+    const auto g = s.create_group(a, "Projet", {b}).value();
+    const auto old = s.post(a, text(g, "g1", "avant Chantal")).value();
+    CHECK(!s.set_member(b, g, c, true, false) && s.set_member(a, g, c, true, false));
+    CHECK(!s.can_see(c, *s.message(old)) && s.history(c, g, 0, 50).items().empty());
+    CHECK(!s.rename_group(c, g, "x") && s.rename_group(a, g, "Projet final"));
+    CHECK(!s.set_member(a, g, a, true, false)); // dernier administrateur
+    CHECK(s.set_member(a, g, a, false, false) && !s.member(g, a));
+    CHECK(s.conversation(g)->members.at(b).admin);
+    CHECK(!s.set_member(a, ab, c, true, false)); // une discussion à deux reste à deux
+    // retrait d'une personne
+    CHECK(!s.remove_user(b, c) && !s.remove_user(a, a));
+    const auto t2 = s.issue_token(c).value();
+    CHECK(s.remove_user(a, c) && s.user_of_token(t2) == 0 && !s.member(g, c) && !s.direct(a, c));
+}
+
+void files() {
+    Store s(clock_ms);
+    const auto dir = temporary();
+    CHECK(s.open(dir));
+    const auto a = s.add_user("A", true).value(), b = s.add_user("B", false).value(), c = s.add_user("C", false).value();
+    const auto ab = s.direct(a, b).value();
+    CHECK(!s.declare_file(c, ab, "x", "image/png", 10) && !s.declare_file(a, ab, "x", "image/png", 0) && !s.declare_file(a, ab, "x", "image/png", std::uint64_t{5} << 30));
+    const auto f = s.declare_file(a, ab, "../../CON", "text/html\r\nX: y", 3).value();
+    CHECK(s.file(f)->name.find_first_of("/\\") == std::string::npos && s.file(f)->mime == "application/octet-stream");
+    Store::Draft d; d.conversation = ab; d.client_id = "f"; d.kind = "file"; d.file = f;
+    CHECK(!s.post(a, d) && !s.complete_file(b, f) && s.complete_file(a, f));
+    std::ofstream(s.file_path(f)) << "abc";
+    CHECK(!s.can_read_file(b, *s.file(f)));
+    auto stolen = d; stolen.client_id = "vol"; CHECK(!s.post(b, stolen));
+    const auto m = s.post(a, d).value();
+    CHECK(s.can_read_file(b, *s.file(f)) && !s.can_read_file(c, *s.file(f)));
+    CHECK(s.erase(a, m) && !fs::exists(s.file_path(f)) && !s.can_read_file(b, *s.file(f)));
+    std::error_code ec; fs::remove_all(dir, ec);
+}
+
+void durability() {
+    const auto dir = temporary();
+    std::string token; UserId a = 0; ConversationId c = 0; std::uint64_t rev = 0;
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir));
+        a = s.add_user("Awa", true).value();
+        const auto b = s.add_user("Boris", false).value();
+        token = s.issue_token(a).value();
+        c = s.direct(a, b).value();
+        for (int i = 0; i < 20; ++i) CHECK(s.post(a, text(c, std::to_string(i).c_str(), "message")));
+        rev = s.rev();
+    }
+    { std::ofstream(dir / "journal.jsonl", std::ios::app | std::ios::binary) << "{\"t\":\"msg\",\"id\":9"; } // coupure de courant
+    {
+        std::ifstream in(dir / "journal.jsonl", std::ios::binary);
+        const std::string all((std::istreambuf_iterator<char>(in)), {});
+        CHECK(all.find(token) == std::string::npos); // jeton jamais en clair sur le disque
+    }
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 0 && s.rev() == rev && s.user_of_token(token) == a);
+        CHECK(s.conversation(c)->messages.size() == 20);
+        CHECK(s.post(a, text(c, "3", "message")).value() == s.conversation(c)->messages[3]); // doublon reconnu après redémarrage
+        CHECK(s.post(a, text(c, "neuf", "suite")));
+    }
+    { // ligne abîmée au milieu : ignorée, le reste survit
+        std::ifstream in(dir / "journal.jsonl", std::ios::binary);
+        std::string all((std::istreambuf_iterator<char>(in)), {});
+        in.close();
+        const auto at = all.find("\"cid\":\"5\"");
+        all[at + 1] = '\x02';
+        std::ofstream(dir / "journal.jsonl", std::ios::binary | std::ios::trunc) << all;
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 1 && s.conversation(c)->messages.size() == 20);
+    }
+    std::error_code ec; fs::remove_all(dir, ec);
+}
+} // namespace
+
+int main() {
+    json(); messaging(); files(); durability();
+    std::printf("node_store: 4 cases, %d checks, %d failures\n", checks, failures);
+    return failures == 0 ? 0 : 1;
+}

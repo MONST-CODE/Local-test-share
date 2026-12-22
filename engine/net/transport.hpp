@@ -17,6 +17,7 @@
 // Le canal historique `secure_channel` (XOR + HMAC maison) a été SUPPRIMÉ du
 // dépôt au basculement du plan de contrôle sur TLS 1.3 (étape 5, ADR-017) :
 // plus aucune crypto maison n'est liée, ni en production ni dans les tests.
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <span>
@@ -110,6 +111,11 @@ struct TransportCredentials {
 struct TlsPolicy {
     std::uint16_t min_version = kTls13Version;
     std::uint16_t max_version = kTls13Version;
+    // Transferts de fichiers : lectures anticipées (un appel système pour plusieurs
+    // enregistrements TLS). Réservé aux appelants qui relisent TOUJOURS jusqu'à
+    // WouldBlock avant de repasser par poll : des octets déjà lus sur le socket
+    // peuvent attendre dans OpenSSL sans que poll le signale.
+    bool bulk = false;
 };
 
 class ITransportFactory {
@@ -153,5 +159,15 @@ Result<std::unique_ptr<ITransportFactory>> make_tls13_factory(
 // Diagnostic direct pour l'interface et les rapports : raison vide si le
 // runtime TLS 1.3 est chargeable ici.
 bool tls13_runtime_available(std::string* reason = nullptr);
+
+// Étiquette GMAC (AES-128, NIST SP 800-38D) d'un bloc : accélérée par le
+// processeur comme le chiffrement lui-même. `key` est aléatoire, `number` ne sert
+// qu'une fois par clé et par contenu. Sert à reconnaître un bloc abîmé sur disque.
+using BlockTag = std::array<std::uint8_t, 16>;
+Result<BlockTag> block_tag(const BlockTag& key, std::uint64_t number, std::span<const std::uint8_t> data);
+
+// Symbole de la libssl/libcrypto DÉJÀ chargée par le transport (nullptr sinon) :
+// un seul chargement, une seule politique de recherche de DLL.
+void* openssl_symbol(const char* name);
 
 } // namespace plpt::net

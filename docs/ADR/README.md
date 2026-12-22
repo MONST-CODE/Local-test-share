@@ -28,7 +28,8 @@ Décisions techniques complémentaires :
 - [ADR-017 — Authentification par défi-réponse et basculement du plan de contrôle sur TLS 1.3](ADR-017-defi-reponse-et-basculement-tls13.md)
 - [ADR-018 — Rendu distant réel : Browser Worker WebView2, canal média TLS 1.3 par invité, autorité des entrées côté hôte](ADR-018-rendu-distant-reel-webview2.md)
 - [ADR-019 — Signalements d'anomalie et messages privés vers l'hôte (protocole 1.5)](ADR-019-signalements-et-messages-prives-protocole-1-5.md)
-- [ADR-020 — Conversations permanentes, partages temporaires (modifie ADR-008, non implémenté)](ADR-020-conversations-permanentes.md)
+- [ADR-020 — Conversations permanentes, partages temporaires (modifie ADR-008)](ADR-020-conversations-permanentes.md)
+- [ADR-021 — Nœud local, interface web, envoi direct et mode en ligne verrouillé](ADR-021-noeud-local-et-envoi-direct.md)
 
 Décidé par ADR-016 : le transport sécurisé des sessions réelles est TLS 1.3 à
 PSK externe (pile OpenSSL 3 chargée à l'exécution : système sous Linux, DLL UCRT64

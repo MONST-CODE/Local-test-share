@@ -1,0 +1,631 @@
+// LDEVLINK237 — engine/node/store.cpp
+#include "store.hpp"
+
+#include <algorithm>
+#include <system_error>
+
+#include "../core/digest.hpp"
+#include "../core/random.hpp"
+#include "../core/text.hpp"
+#include "../transfer/random_file.hpp"
+#include "../transfer/safe_path.hpp"
+
+namespace plpt::node {
+namespace fs = std::filesystem;
+namespace {
+
+constexpr std::size_t kSyncMessages = 400;    // au-delà : instantané plutôt que différence.
+constexpr std::size_t kFirstMessages = 30;    // par conversation au premier accès.
+constexpr std::int64_t kEditWindowMs = 48LL * 3600 * 1000;
+
+template <typename T> Result<T> refuse(ErrorCode code, const char* text) { return Result<T>::failure({code, text, "messagerie"}); }
+Result<void> ok() { return Result<void>::success(); }
+
+std::string trimmed(std::string_view text) {
+    while (!text.empty() && (text.front() == ' ' || text.front() == '\n' || text.front() == '\t')) text.remove_prefix(1);
+    while (!text.empty() && (text.back() == ' ' || text.back() == '\n' || text.back() == '\t')) text.remove_suffix(1);
+    return std::string(text);
+}
+
+Result<std::string> clean_name(std::string_view raw, std::size_t max) {
+    const std::string name = trimmed(raw);
+    if (name.empty()) return refuse<std::string>(ErrorCode::InvalidArgument, "Le nom est vide.");
+    if (name.size() > max) return refuse<std::string>(ErrorCode::TooLarge, "Le nom est trop long.");
+    if (!valid_text(name) || name.find('\n') != std::string::npos || name.find('\t') != std::string::npos)
+        return refuse<std::string>(ErrorCode::InvalidArgument, "Le nom contient un caractère interdit.");
+    return Result<std::string>::success(name);
+}
+
+std::string hash_token(std::string_view token) {
+    const auto bytes = std::span(reinterpret_cast<const std::uint8_t*>(token.data()), token.size());
+    auto hash = digest(DigestAlgorithm::Sha256, bytes);
+    return hash ? to_hex(hash.value()) : std::string();
+}
+
+// Recherche sans casse ni accents français courants : « ete » trouve « Été ».
+std::string folded(std::string_view text) {
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (c >= 'A' && c <= 'Z') { out.push_back(static_cast<char>(c + 32)); continue; }
+        if (c == 0xC3 && i + 1 < text.size()) {
+            const unsigned d = static_cast<unsigned char>(text[i + 1]) & 0x5Fu; // majuscule et minuscule confondues
+            const char base = (d <= 0x05) ? 'a' : d == 0x07 ? 'c' : (d >= 0x08 && d <= 0x0B) ? 'e' : (d >= 0x0C && d <= 0x0F) ? 'i'
+                : d == 0x11 ? 'n' : (d >= 0x12 && d <= 0x16) ? 'o' : (d >= 0x19 && d <= 0x1C) ? 'u' : '\0';
+            if (base != '\0') { out.push_back(base); ++i; continue; }
+        }
+        out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
+bool client_kind(std::string_view kind) { return kind == "text" || kind == "code" || kind == "file" || kind == "feedback"; }
+
+} // namespace
+
+struct Store::Journal {
+    transfer::RandomFile file;
+    std::uint64_t end = 0;
+};
+
+Store::Store(std::function<std::int64_t()> clock) : clock_(std::move(clock)) {}
+Store::~Store() = default;
+
+Result<void> Store::open(const fs::path& folder) {
+    if (folder.empty()) return ok();
+    std::error_code ec;
+    fs::create_directories(folder / "fichiers", ec);
+    if (ec) return Result<void>::failure({ErrorCode::IoError, "dossier de données impossible à créer", "messagerie", ec.value()});
+#ifndef _WIN32
+    fs::permissions(folder, fs::perms::owner_all, ec); // Windows : le profil est déjà privé.
+#endif
+    folder_ = folder;
+    const fs::path path = folder / "journal.jsonl";
+    std::uint64_t good = 0;
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::string line;
+        while (std::getline(in, line)) {
+            if (in.eof()) break; // pas de fin de ligne : écriture interrompue, ignorée puis recouverte.
+            good += line.size() + 1;
+            const auto event = Json::parse(line);
+            if (!event || !apply(*event)) ++skipped_;
+        }
+    }
+    auto file = transfer::RandomFile::open_write(path);
+    if (!file) return Result<void>::failure(file.error());
+    if (auto cut = file.value().resize(good); !cut) return cut;
+    journal_ = std::make_unique<Journal>();
+    journal_->file = std::move(file).value();
+    journal_->end = good;
+    return ok();
+}
+
+Result<void> Store::commit(const Json& event, bool durable) {
+    if (journal_) {
+        const std::string line = event.dump() + "\n";
+        if (auto put = journal_->file.write_at(journal_->end, std::span(reinterpret_cast<const std::uint8_t*>(line.data()), line.size())); !put) return put;
+        if (durable) if (auto flushed = journal_->file.flush(); !flushed) return flushed;
+        journal_->end += line.size();
+    }
+    if (!apply(event)) return refuse<void>(ErrorCode::Internal, "événement incohérent");
+    return ok();
+}
+
+// Applique un événement. Rend faux s'il est incohérent (journal abîmé) : rien
+// n'est alors modifié. Les droits ont été vérifiés AVANT l'écriture.
+bool Store::apply(const Json& e) {
+    const std::string_view t = e["t"].text();
+    const std::uint64_t id = e["id"].id();
+    const auto conversation_at = [&](std::uint64_t key) { return conversations_.find(key); };
+    if (t == "user") {
+        if (id == 0 || users_.count(id) != 0) return false;
+        User u;
+        u.rev = rev_ + 1;
+        u.id = id; u.name = e["name"].text(); u.color = static_cast<int>(e["color"].integer()); u.owner = e["owner"].truthy();
+        users_.emplace(id, std::move(u));
+    } else if (t == "token") {
+        const auto u = users_.find(e["user"].id());
+        if (u == users_.end()) return false;
+        const std::string hash(e["hash"].text());
+        if (e["off"].truthy()) { u->second.tokens.erase(hash); tokens_.erase(hash); }
+        else { u->second.tokens.insert(hash); tokens_[hash] = u->first; }
+        return true; // rien de visible pour les autres.
+    } else if (t == "rename") {
+        const auto u = users_.find(id);
+        if (u == users_.end()) return false;
+        u->second.name = e["name"].text();
+        u->second.color = static_cast<int>(e["color"].integer());
+        u->second.rev = rev_ + 1;
+    } else if (t == "removed") {
+        const auto u = users_.find(id);
+        if (u == users_.end()) return false;
+        for (const auto& hash : u->second.tokens) tokens_.erase(hash);
+        u->second.tokens.clear();
+        u->second.removed = true;
+        u->second.rev = rev_ + 1;
+        for (auto& [key, c] : conversations_) if (c.group && c.members.erase(id) != 0) c.rev = rev_ + 1;
+    } else if (t == "block") {
+        const auto u = users_.find(id);
+        if (u == users_.end()) return false;
+        if (e["on"].truthy()) u->second.blocked.insert(e["who"].id()); else u->second.blocked.erase(e["who"].id());
+        return true;
+    } else if (t == "conv") {
+        if (id == 0 || conversations_.count(id) != 0) return false;
+        Conversation c;
+        c.id = id; c.group = e["group"].truthy(); c.title = e["title"].text();
+        for (const auto& m : e["members"].items()) {
+            if (users_.count(m.id()) == 0) return false;
+            c.members[m.id()] = {c.group && m.id() == e["by"].id(), 0, 0};
+        }
+        if (!c.group) {
+            if (c.members.size() != 2) return false;
+            directs_[{c.members.begin()->first, c.members.rbegin()->first}] = id;
+        }
+        c.rev = rev_ + 1;
+        conversations_.emplace(id, std::move(c));
+    } else if (t == "title" || t == "member") {
+        const auto c = conversation_at(id);
+        if (c == conversations_.end()) return false;
+        if (t == "title") c->second.title = e["title"].text();
+        else if (!e["on"].truthy()) c->second.members.erase(e["who"].id());
+        else {
+            if (users_.count(e["who"].id()) == 0) return false;
+            const auto [m, fresh] = c->second.members.try_emplace(e["who"].id());
+            m->second.admin = e["admin"].truthy();
+            // Un nouveau venu ne lit pas ce qui s'est dit avant lui.
+            if (fresh) m->second.from = m->second.read = c->second.messages.empty() ? 0 : c->second.messages.back();
+        }
+        c->second.rev = rev_ + 1;
+    } else if (t == "msg") {
+        const auto c = conversation_at(e["conv"].id());
+        if (id == 0 || c == conversations_.end() || messages_.count(id) != 0) return false;
+        Message m;
+        m.id = id; m.conversation = c->first; m.sender = e["from"].id(); m.client_id = e["cid"].text(); m.kind = e["kind"].text();
+        m.text = e["text"].text(); m.reply = e["reply"].id(); m.file = e["file"].id(); m.meta = e["meta"]; m.at = e["at"].integer(); m.rev = rev_ + 1;
+        c->second.messages.push_back(id);
+        c->second.rev = rev_ + 1;
+        const auto member = c->second.members.find(m.sender);
+        if (member != c->second.members.end()) member->second.read = id;
+        if (!m.client_id.empty()) client_ids_[{m.sender, m.client_id}] = id;
+        by_rev_[m.rev] = id;
+        messages_.emplace(id, std::move(m));
+    } else if (t == "edit" || t == "del" || t == "react" || t == "meta") {
+        const auto m = messages_.find(id);
+        if (m == messages_.end()) return false;
+        if (t == "edit") { m->second.text = e["text"].text(); m->second.edited = e["at"].integer(); }
+        else if (t == "meta") m->second.meta = e["meta"];
+        else if (t == "del") {
+            m->second.deleted = true;
+            m->second.text.clear(); m->second.meta = Json(); m->second.file = 0; m->second.reactions.clear();
+        } else {
+            const std::string emoji(e["emoji"].text());
+            auto& who = m->second.reactions[emoji];
+            if (e["on"].truthy()) who.insert(e["who"].id()); else who.erase(e["who"].id());
+            if (who.empty()) m->second.reactions.erase(emoji);
+        }
+        by_rev_.erase(m->second.rev);
+        m->second.rev = rev_ + 1;
+        by_rev_[m->second.rev] = id;
+    } else if (t == "read") {
+        const auto c = conversation_at(id);
+        if (c == conversations_.end()) return false;
+        const auto m = c->second.members.find(e["who"].id());
+        if (m == c->second.members.end()) return false;
+        m->second.read = std::max(m->second.read, e["upto"].id());
+        c->second.rev = rev_ + 1;
+    } else if (t == "file") {
+        if (id == 0 || files_.count(id) != 0) return false;
+        files_[id] = {id, std::string(e["name"].text()), std::string(e["mime"].text()), static_cast<std::uint64_t>(e["size"].integer()),
+            e["by"].id(), e["conv"].id(), false};
+    } else if (t == "filed") {
+        const auto f = files_.find(id);
+        if (f == files_.end()) return false;
+        f->second.complete = true;
+    } else {
+        return false;
+    }
+    next_ = std::max(next_, id + 1);
+    ++rev_;
+    return true;
+}
+
+// --- comptes ---------------------------------------------------------------
+
+Result<UserId> Store::add_user(std::string_view name, bool owner_user) {
+    auto clean = clean_name(name, 48);
+    if (!clean) return Result<UserId>::failure(clean.error());
+    if (users_.size() >= kMaxUsers) return refuse<UserId>(ErrorCode::CapacityExceeded, "Ce groupe est complet.");
+    const std::string wanted = folded(clean.value());
+    for (const auto& [key, u] : users_) if (!u.removed && folded(u.name) == wanted)
+        return refuse<UserId>(ErrorCode::AlreadyExists, "Ce nom est déjà pris. Ajoute par exemple l'initiale de ton nom de famille.");
+    const UserId id = next_;
+    if (auto done = commit(Json::map({{"t", "user"}, {"id", id}, {"name", clean.value()}, {"color", static_cast<int>(id % 8)}, {"owner", owner_user}})); !done)
+        return Result<UserId>::failure(done.error());
+    return Result<UserId>::success(id);
+}
+
+Result<std::string> Store::issue_token(UserId id) {
+    const User* u = user(id);
+    if (u == nullptr || u->removed) return refuse<std::string>(ErrorCode::NotFound, "Compte introuvable.");
+    if (u->tokens.size() >= 20) return refuse<std::string>(ErrorCode::CapacityExceeded, "Trop d'appareils sur ce compte.");
+    std::array<std::uint8_t, 32> raw{};
+    if (!SecureRandom{}.fill(raw)) return refuse<std::string>(ErrorCode::PlatformError, "Aléa indisponible.");
+    const std::string token = to_hex(raw), hash = hash_token(token);
+    if (hash.empty()) return refuse<std::string>(ErrorCode::PlatformError, "Empreinte indisponible.");
+    if (auto done = commit(Json::map({{"t", "token"}, {"user", id}, {"hash", hash}})); !done) return Result<std::string>::failure(done.error());
+    return Result<std::string>::success(token);
+}
+
+UserId Store::user_of_token(std::string_view token) const {
+    if (token.size() != 64) return 0;
+    // On cherche l'empreinte, pas le jeton : le temps de recherche ne dit rien du secret.
+    const auto found = tokens_.find(hash_token(token));
+    return found == tokens_.end() ? 0 : found->second;
+}
+
+Result<void> Store::revoke_token(std::string_view token) {
+    const UserId id = user_of_token(token);
+    if (id == 0) return refuse<void>(ErrorCode::NotFound, "Appareil inconnu.");
+    return commit(Json::map({{"t", "token"}, {"user", id}, {"hash", hash_token(token)}, {"off", true}}));
+}
+
+Result<void> Store::remove_user(UserId actor, UserId target) {
+    const User *a = user(actor), *b = user(target);
+    if (a == nullptr || b == nullptr || b->removed) return refuse<void>(ErrorCode::NotFound, "Compte introuvable.");
+    if (!a->owner || b->owner) return refuse<void>(ErrorCode::PermissionDenied, "Seule la personne qui a installé LDEVLINK237 peut faire cela.");
+    return commit(Json::map({{"t", "removed"}, {"id", target}}));
+}
+
+Result<void> Store::rename_user(UserId id, std::string_view name, int color) {
+    auto clean = clean_name(name, 48);
+    if (!clean) return Result<void>::failure(clean.error());
+    if (user(id) == nullptr) return refuse<void>(ErrorCode::NotFound, "Compte introuvable.");
+    const std::string wanted = folded(clean.value());
+    for (const auto& [key, u] : users_) if (key != id && !u.removed && folded(u.name) == wanted) return refuse<void>(ErrorCode::AlreadyExists, "Ce nom est déjà pris.");
+    return commit(Json::map({{"t", "rename"}, {"id", id}, {"name", clean.value()}, {"color", std::clamp(color, 0, 7)}}));
+}
+
+Result<void> Store::set_blocked(UserId id, UserId other, bool blocked) {
+    if (id == other || user(id) == nullptr || user(other) == nullptr) return refuse<void>(ErrorCode::InvalidArgument, "Compte introuvable.");
+    return commit(Json::map({{"t", "block"}, {"id", id}, {"who", other}, {"on", blocked}}));
+}
+
+const User* Store::user(UserId id) const { const auto f = users_.find(id); return f == users_.end() ? nullptr : &f->second; }
+UserId Store::owner() const { for (const auto& [id, u] : users_) if (u.owner && !u.removed) return id; return 0; }
+
+// --- conversations -----------------------------------------------------------
+
+Result<ConversationId> Store::direct(UserId a, UserId b) {
+    const User *x = user(a), *y = user(b);
+    if (x == nullptr || y == nullptr || a == b || x->removed || y->removed) return refuse<ConversationId>(ErrorCode::NotFound, "Cette personne n'est plus là.");
+    const auto existing = directs_.find({std::min(a, b), std::max(a, b)});
+    if (existing != directs_.end()) return Result<ConversationId>::success(existing->second);
+    const ConversationId id = next_;
+    Json members = Json::list();
+    members.push(a).push(b);
+    if (auto done = commit(Json::map({{"t", "conv"}, {"id", id}, {"group", false}, {"by", a}, {"members", members}})); !done)
+        return Result<ConversationId>::failure(done.error());
+    return Result<ConversationId>::success(id);
+}
+
+Result<ConversationId> Store::create_group(UserId creator, std::string_view title, const std::vector<UserId>& wanted) {
+    auto clean = clean_name(title, 80);
+    if (!clean) return Result<ConversationId>::failure(clean.error());
+    std::set<UserId> all(wanted.begin(), wanted.end());
+    all.insert(creator);
+    if (all.size() > kMaxMembers) return refuse<ConversationId>(ErrorCode::TooLarge, "Trop de membres.");
+    Json members = Json::list();
+    for (const UserId id : all) {
+        const User* u = user(id);
+        if (u == nullptr || u->removed) return refuse<ConversationId>(ErrorCode::NotFound, "Un des membres n'existe plus.");
+        members.push(id);
+    }
+    const ConversationId id = next_;
+    if (auto done = commit(Json::map({{"t", "conv"}, {"id", id}, {"group", true}, {"title", clean.value()}, {"by", creator}, {"members", members}})); !done)
+        return Result<ConversationId>::failure(done.error());
+    return Result<ConversationId>::success(id);
+}
+
+Result<void> Store::rename_group(UserId actor, ConversationId id, std::string_view title) {
+    const Conversation* c = conversation(id);
+    if (c == nullptr || !member(id, actor) || !c->group) return refuse<void>(ErrorCode::NotFound, "Groupe introuvable.");
+    if (!c->members.at(actor).admin) return refuse<void>(ErrorCode::PermissionDenied, "Seul un administrateur du groupe peut le renommer.");
+    auto clean = clean_name(title, 80);
+    if (!clean) return Result<void>::failure(clean.error());
+    return commit(Json::map({{"t", "title"}, {"id", id}, {"title", clean.value()}}));
+}
+
+Result<void> Store::set_member(UserId actor, ConversationId id, UserId who, bool present, bool admin) {
+    const Conversation* c = conversation(id);
+    if (c == nullptr || !member(id, actor) || !c->group) return refuse<void>(ErrorCode::NotFound, "Groupe introuvable.");
+    const bool leaving = !present && actor == who;
+    if (!leaving && !c->members.at(actor).admin) return refuse<void>(ErrorCode::PermissionDenied, "Seul un administrateur du groupe peut faire cela.");
+    const User* u = user(who);
+    if (u == nullptr || (present && u->removed)) return refuse<void>(ErrorCode::NotFound, "Cette personne n'existe plus.");
+    if (!present && c->members.count(who) == 0) return refuse<void>(ErrorCode::NotFound, "Cette personne n'est pas dans le groupe.");
+    if (present && c->members.size() >= kMaxMembers && c->members.count(who) == 0) return refuse<void>(ErrorCode::CapacityExceeded, "Le groupe est complet.");
+    // Un groupe garde toujours un administrateur : le plus ancien membre prend le relais.
+    const auto admins = std::count_if(c->members.begin(), c->members.end(), [](const auto& m) { return m.second.admin; });
+    UserId heir = 0;
+    if (c->members.count(who) != 0 && c->members.at(who).admin && admins == 1 && (!present || !admin)) {
+        if (present) return refuse<void>(ErrorCode::InvalidState, "Nomme d'abord un autre administrateur.");
+        for (const auto& [key, m] : c->members) if (key != who) { heir = key; break; }
+    }
+    if (heir != 0) if (auto done = commit(Json::map({{"t", "member"}, {"id", id}, {"who", heir}, {"on", true}, {"admin", true}})); !done) return done;
+    return commit(Json::map({{"t", "member"}, {"id", id}, {"who", who}, {"on", present}, {"admin", present && admin}}));
+}
+
+bool Store::member(ConversationId id, UserId who) const { const Conversation* c = conversation(id); return c != nullptr && c->members.count(who) != 0; }
+const Conversation* Store::conversation(ConversationId id) const { const auto f = conversations_.find(id); return f == conversations_.end() ? nullptr : &f->second; }
+
+// --- messages ----------------------------------------------------------------
+
+Result<void> Store::check_post(UserId sender, const Draft& d) const {
+    const Conversation* c = conversation(d.conversation);
+    if (c == nullptr || c->members.count(sender) == 0) return refuse<void>(ErrorCode::NotFound, "Conversation introuvable.");
+    if (d.text.size() > kMaxTextBytes) return refuse<void>(ErrorCode::TooLarge, "Message trop long. Envoie-le plutôt en fichier.");
+    if (!valid_text(d.text)) return refuse<void>(ErrorCode::InvalidArgument, "Le message contient un caractère illisible.");
+    if (!c->group) for (const auto& [other, m] : c->members) {
+        const User *me = user(sender), *you = user(other);
+        if (other == sender) continue;
+        if (you->removed) return refuse<void>(ErrorCode::NotFound, "Cette personne n'est plus là.");
+        if (me->blocked.count(other) != 0) return refuse<void>(ErrorCode::PermissionDenied, "Tu as bloqué cette personne. Débloque-la pour lui écrire.");
+        // Le blocage subi n'est pas révélé avec précision.
+        if (you->blocked.count(sender) != 0) return refuse<void>(ErrorCode::PermissionDenied, "Ce message ne peut pas être remis.");
+    }
+    if (d.reply != 0) {
+        const Message* m = message(d.reply);
+        if (m == nullptr || m->conversation != d.conversation || !can_see(sender, *m)) return refuse<void>(ErrorCode::NotFound, "Le message cité n'existe plus.");
+    }
+    return ok();
+}
+
+Result<MessageId> Store::post(UserId sender, Draft d) {
+    if (d.client_id.empty() || d.client_id.size() > 64 || !valid_text(d.client_id)) return refuse<MessageId>(ErrorCode::InvalidArgument, "Identifiant d'envoi absent.");
+    // Même envoi répété après une coupure : même réponse, aucun doublon.
+    if (const auto seen = client_ids_.find({sender, d.client_id}); seen != client_ids_.end()) return Result<MessageId>::success(seen->second);
+    if (!client_kind(d.kind)) return refuse<MessageId>(ErrorCode::InvalidArgument, "Type de message inconnu.");
+    if (auto checked = check_post(sender, d); !checked) return Result<MessageId>::failure(checked.error());
+    if (d.kind == "file" || (d.kind == "feedback" && d.file != 0)) {
+        const Attachment* f = file(d.file);
+        if (f == nullptr || !f->complete || f->owner != sender || f->conversation != d.conversation) return refuse<MessageId>(ErrorCode::NotFound, "La pièce jointe n'est pas arrivée en entier.");
+    } else {
+        d.file = 0;
+    }
+    if (d.kind != "file") {
+        if (trimmed(d.text).empty()) return refuse<MessageId>(ErrorCode::InvalidArgument, "Le message est vide.");
+    }
+    if (d.kind != "code") d.text = trimmed(d.text);
+    // Métadonnées : on ne garde que les champs connus, bornés.
+    Json meta;
+    const auto keep_text = [&](const char* key, std::size_t max) {
+        const auto v = d.meta[key].text();
+        if (!v.empty() && v.size() <= max && valid_text(v)) meta.set(key, v);
+    };
+    const auto keep_int = [&](const char* key, std::int64_t max) {
+        const auto v = d.meta[key].integer(-1);
+        if (v >= 0 && v <= max) meta.set(key, v);
+    };
+    if (d.kind == "code") keep_text("lang", 24);
+    if (d.kind == "file") { keep_int("w", 20000); keep_int("h", 20000); keep_int("ms", 3600000); keep_int("voice", 1); }
+    if (d.kind == "feedback") { keep_text("app", 80); keep_text("page", 200); keep_text("screen", 40); keep_int("level", 3); }
+    const MessageId id = next_;
+    Json e = Json::map({{"t", "msg"}, {"id", id}, {"conv", d.conversation}, {"from", sender}, {"cid", d.client_id}, {"kind", d.kind}, {"text", d.text}, {"at", clock_()}});
+    if (d.reply != 0) e.set("reply", d.reply);
+    if (d.file != 0) e.set("file", d.file);
+    if (!meta.is_null()) e.set("meta", meta);
+    if (auto done = commit(e); !done) return Result<MessageId>::failure(done.error());
+    return Result<MessageId>::success(id);
+}
+
+Result<MessageId> Store::post_system(UserId sender, ConversationId conv, std::string_view kind, std::string_view text, Json meta) {
+    if (conversation(conv) == nullptr) return refuse<MessageId>(ErrorCode::NotFound, "Conversation introuvable.");
+    if (sender != 0) { Draft d; d.conversation = conv; d.text = text; if (auto checked = check_post(sender, d); !checked) return Result<MessageId>::failure(checked.error()); }
+    const MessageId id = next_;
+    Json e = Json::map({{"t", "msg"}, {"id", id}, {"conv", conv}, {"from", sender}, {"kind", kind}, {"text", text}, {"at", clock_()}});
+    if (!meta.is_null()) e.set("meta", std::move(meta));
+    if (auto done = commit(e); !done) return Result<MessageId>::failure(done.error());
+    return Result<MessageId>::success(id);
+}
+
+Result<void> Store::set_meta(MessageId id, Json meta) {
+    const Message* m = message(id);
+    if (m == nullptr || m->deleted) return refuse<void>(ErrorCode::NotFound, "Message introuvable.");
+    return commit(Json::map({{"t", "meta"}, {"id", id}, {"meta", std::move(meta)}}));
+}
+
+Result<void> Store::edit(UserId actor, MessageId id, std::string_view text) {
+    const Message* m = message(id);
+    if (m == nullptr || m->deleted || !can_see(actor, *m)) return refuse<void>(ErrorCode::NotFound, "Message introuvable.");
+    if (m->sender != actor || (m->kind != "text" && m->kind != "code" && m->kind != "file")) return refuse<void>(ErrorCode::PermissionDenied, "Tu ne peux modifier que tes propres messages.");
+    if (clock_() - m->at > kEditWindowMs) return refuse<void>(ErrorCode::Expired, "Ce message a plus de deux jours : il ne peut plus être modifié.");
+    const std::string clean = m->kind == "code" ? std::string(text) : trimmed(text);
+    if (clean.size() > kMaxTextBytes || !valid_text(clean) || (m->kind != "file" && trimmed(clean).empty())) return refuse<void>(ErrorCode::InvalidArgument, "Texte vide ou trop long.");
+    return commit(Json::map({{"t", "edit"}, {"id", id}, {"text", clean}, {"at", clock_()}}));
+}
+
+Result<void> Store::erase(UserId actor, MessageId id) {
+    const Message* m = message(id);
+    if (m == nullptr || m->deleted || !can_see(actor, *m)) return refuse<void>(ErrorCode::NotFound, "Message introuvable.");
+    const Conversation& c = conversations_.at(m->conversation);
+    if (m->sender != actor && !(c.group && c.members.at(actor).admin)) return refuse<void>(ErrorCode::PermissionDenied, "Tu ne peux supprimer que tes propres messages.");
+    const std::uint64_t attached = m->file;
+    if (auto done = commit(Json::map({{"t", "del"}, {"id", id}})); !done) return done;
+    // Le journal garde l'événement d'origine ; le fichier, lui, disparaît vraiment.
+    if (attached != 0 && !folder_.empty()) { std::error_code ec; fs::remove(file_path(attached), ec); }
+    return ok();
+}
+
+Result<void> Store::react(UserId actor, MessageId id, std::string_view emoji, bool on) {
+    const Message* m = message(id);
+    if (m == nullptr || m->deleted || !can_see(actor, *m)) return refuse<void>(ErrorCode::NotFound, "Message introuvable.");
+    const bool ascii = std::any_of(emoji.begin(), emoji.end(), [](char c) { return static_cast<unsigned char>(c) <= 0x20; });
+    if (emoji.empty() || emoji.size() > 32 || ascii || static_cast<unsigned char>(emoji.front()) < 0x80 || !valid_text(emoji)) return refuse<void>(ErrorCode::InvalidArgument, "Réaction inconnue.");
+    if (on && m->reactions.size() >= 12 && m->reactions.count(std::string(emoji)) == 0) return refuse<void>(ErrorCode::CapacityExceeded, "Trop de réactions différentes.");
+    return commit(Json::map({{"t", "react"}, {"id", id}, {"who", actor}, {"emoji", emoji}, {"on", on}}), false);
+}
+
+Result<void> Store::mark_read(UserId who, ConversationId conv, MessageId upto) {
+    const Conversation* c = conversation(conv);
+    if (c == nullptr || c->members.count(who) == 0) return refuse<void>(ErrorCode::NotFound, "Conversation introuvable.");
+    if (c->messages.empty()) return ok();
+    upto = std::min(upto, c->messages.back());
+    if (upto <= c->members.at(who).read) return ok();
+    return commit(Json::map({{"t", "read"}, {"id", conv}, {"who", who}, {"upto", upto}}), false);
+}
+
+const Message* Store::message(MessageId id) const { const auto f = messages_.find(id); return f == messages_.end() ? nullptr : &f->second; }
+std::vector<MessageId> Store::live(std::string_view kind) const {
+    std::vector<MessageId> out;
+    for (const auto& [id, m] : messages_) if (m.kind == kind && !m.deleted && m.meta["on"].truthy()) out.push_back(id);
+    return out;
+}
+bool Store::can_see(UserId who, const Message& m) const {
+    const Conversation* c = conversation(m.conversation);
+    if (c == nullptr) return false;
+    const auto found = c->members.find(who);
+    return found != c->members.end() && m.id > found->second.from;
+}
+
+// --- pièces jointes ------------------------------------------------------------
+
+Result<std::uint64_t> Store::declare_file(UserId owner_id, ConversationId conv, std::string_view name, std::string_view mime, std::uint64_t size) {
+    if (!member(conv, owner_id)) return refuse<std::uint64_t>(ErrorCode::NotFound, "Conversation introuvable.");
+    if (size == 0) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Ce fichier est vide.");
+    if (size > kMaxFileBytes) return refuse<std::uint64_t>(ErrorCode::TooLarge, "Fichier trop grand pour une conversation. Utilise l'envoi direct du volet Code.");
+    std::string clean(name);
+    std::replace(clean.begin(), clean.end(), '/', '_');
+    if (!transfer::validate_relative_path(clean)) clean = "fichier"; // nom hostile : remplacé, pas interprété.
+    const bool mime_ok = mime.size() <= 100 && !mime.empty() && std::all_of(mime.begin(), mime.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '/' || c == '-' || c == '+' || c == '.'; });
+    std::error_code ec;
+    if (!folder_.empty()) if (const auto space = fs::space(folder_, ec); !ec && space.available < size + (std::uint64_t{256} << 20))
+        return refuse<std::uint64_t>(ErrorCode::CapacityExceeded, "Plus assez de place sur l'ordinateur qui héberge le groupe.");
+    const std::uint64_t id = next_;
+    if (auto done = commit(Json::map({{"t", "file"}, {"id", id}, {"by", owner_id}, {"conv", conv}, {"name", clean},
+            {"mime", mime_ok ? mime : std::string_view("application/octet-stream")}, {"size", size}}), false); !done)
+        return Result<std::uint64_t>::failure(done.error());
+    return Result<std::uint64_t>::success(id);
+}
+
+Result<void> Store::complete_file(UserId owner_id, std::uint64_t id) {
+    const Attachment* f = file(id);
+    if (f == nullptr || f->owner != owner_id) return refuse<void>(ErrorCode::NotFound, "Fichier introuvable.");
+    if (f->complete) return ok();
+    return commit(Json::map({{"t", "filed"}, {"id", id}}));
+}
+
+const Attachment* Store::file(std::uint64_t id) const { const auto f = files_.find(id); return f == files_.end() ? nullptr : &f->second; }
+fs::path Store::file_path(std::uint64_t id) const { return folder_ / "fichiers" / (std::to_string(id) + ".bin"); }
+
+bool Store::can_read_file(UserId who, const Attachment& f) const {
+    if (!f.complete) return false;
+    const Conversation* c = conversation(f.conversation);
+    if (c == nullptr || c->members.count(who) == 0) return false;
+    // Lisible seulement si un message visible et non supprimé le porte encore.
+    for (auto it = c->messages.rbegin(); it != c->messages.rend() && *it > f.id; ++it) {
+        const Message& m = messages_.at(*it);
+        if (m.file == f.id) return can_see(who, m);
+    }
+    return false;
+}
+
+// --- lecture ---------------------------------------------------------------------
+
+Json Store::to_json(const User& u) {
+    Json j = Json::map({{"id", u.id}, {"name", u.name}, {"color", u.color}});
+    if (u.owner) j.set("owner", true);
+    if (u.removed) j.set("gone", true);
+    return j;
+}
+
+Json Store::to_json(const Message& m) const {
+    Json j = Json::map({{"id", m.id}, {"conv", m.conversation}, {"from", m.sender}, {"at", m.at}, {"rev", m.rev}});
+    if (m.deleted) return j.set("del", true);
+    j.set("kind", m.kind);
+    if (!m.text.empty()) j.set("text", m.text);
+    if (!m.client_id.empty()) j.set("cid", m.client_id);
+    if (m.reply != 0) j.set("reply", m.reply);
+    if (m.edited != 0) j.set("edited", m.edited);
+    if (!m.meta.is_null()) j.set("meta", m.meta);
+    if (const Attachment* f = file(m.file)) j.set("file", Json::map({{"id", f->id}, {"name", f->name}, {"mime", f->mime}, {"size", f->size}}));
+    if (!m.reactions.empty()) {
+        Json all = Json::map();
+        for (const auto& [emoji, who] : m.reactions) { Json ids = Json::list(); for (const UserId id : who) ids.push(id); all.set(emoji, std::move(ids)); }
+        j.set("react", std::move(all));
+    }
+    return j;
+}
+
+Json Store::to_json(const Conversation& c, UserId viewer) const {
+    Json members = Json::list();
+    for (const auto& [id, m] : c.members) {
+        Json one = Json::map({{"id", id}, {"read", m.read}});
+        if (m.admin) one.set("admin", true);
+        members.push(std::move(one));
+    }
+    Json j = Json::map({{"id", c.id}, {"group", c.group}, {"members", members}, {"rev", c.rev}});
+    if (c.group) j.set("title", c.title);
+    const auto me = c.members.find(viewer);
+    if (me != c.members.end()) {
+        std::int64_t unread = 0;
+        for (auto it = c.messages.rbegin(); it != c.messages.rend() && *it > me->second.read && unread < 1000; ++it) {
+            const Message& m = messages_.at(*it);
+            if (m.sender != viewer && !m.deleted) ++unread;
+        }
+        j.set("unread", unread);
+    }
+    return j;
+}
+
+Json Store::sync(UserId who, std::uint64_t since) const {
+    Json out = Json::map({{"rev", rev_}});
+    Json people = Json::list(), conversations = Json::list(), messages = Json::list(), ids = Json::list();
+    const User* me = user(who);
+    Json blocked = Json::list();
+    if (me != nullptr) for (const UserId id : me->blocked) blocked.push(id);
+    std::vector<const Message*> changed;
+    if (since > rev_) since = 0; // journal reparti de zéro : l'appareil recharge tout.
+    if (since != 0) for (auto it = by_rev_.upper_bound(since); it != by_rev_.end() && changed.size() <= kSyncMessages; ++it)
+        if (const Message& m = messages_.at(it->second); can_see(who, m)) changed.push_back(&m);
+    const bool fresh = since == 0 || changed.size() > kSyncMessages;
+    for (const auto& [id, c] : conversations_) {
+        if (c.members.count(who) == 0) continue;
+        ids.push(id);
+        if (fresh || c.rev > since) conversations.push(to_json(c, who));
+        if (!fresh) continue;
+        const std::size_t from = c.messages.size() > kFirstMessages ? c.messages.size() - kFirstMessages : 0;
+        for (std::size_t i = from; i < c.messages.size(); ++i) if (const Message& m = messages_.at(c.messages[i]); can_see(who, m)) messages.push(to_json(m));
+    }
+    for (const auto& [id, u] : users_) if (fresh || u.rev > since) people.push(to_json(u));
+    out.set("ids", std::move(ids));
+    if (fresh) out.set("fresh", true); else for (const Message* m : changed) messages.push(to_json(*m));
+    out.set("users", std::move(people)).set("convs", std::move(conversations)).set("msgs", std::move(messages)).set("blocked", std::move(blocked));
+    return out;
+}
+
+Json Store::history(UserId who, ConversationId conv, MessageId before, std::size_t count) const {
+    Json out = Json::list();
+    const Conversation* c = conversation(conv);
+    if (c == nullptr || c->members.count(who) == 0) return out;
+    auto end = before == 0 ? c->messages.end() : std::lower_bound(c->messages.begin(), c->messages.end(), before);
+    auto begin = end - static_cast<std::ptrdiff_t>(std::min<std::size_t>(count, static_cast<std::size_t>(end - c->messages.begin())));
+    for (; begin != end; ++begin) if (const Message& m = messages_.at(*begin); can_see(who, m)) out.push(to_json(m));
+    return out;
+}
+
+Json Store::search(UserId who, ConversationId conv, std::string_view query, std::size_t count) const {
+    Json out = Json::list();
+    const std::string wanted = folded(trimmed(query));
+    if (wanted.size() < 2) return out;
+    for (auto it = messages_.rbegin(); it != messages_.rend() && out.items().size() < count; ++it) {
+        const Message& m = it->second;
+        if (m.deleted || (conv != 0 && m.conversation != conv) || !can_see(who, m)) continue;
+        const Attachment* f = file(m.file);
+        if (folded(m.text).find(wanted) != std::string::npos || (f != nullptr && folded(f->name).find(wanted) != std::string::npos)) out.push(to_json(m));
+    }
+    return out;
+}
+
+} // namespace plpt::node

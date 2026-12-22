@@ -20,6 +20,14 @@ une application web locale. L'objectif est de ne pas transférer le dépôt sour
 ne pas exposer le bureau ou le système de fichiers de l'hôte. Les objectifs produit
 ne sont pas à confondre avec les fonctions qualifiées dans l'état actuel.
 
+## Nouveau : la messagerie locale `ldevlink237`
+
+Un second programme ouvre une messagerie à deux volets, Messages et Code, utilisable
+depuis un téléphone du même réseau sans rien installer. Tout est expliqué dans
+[`docs/realisation/`](docs/realisation/README.md), limites comprises.
+
+La suite de cette page décrit le poste desktop d'origine.
+
 ## État fonctionnel vérifiable
 
 - **Moniteur local :** observation des processus/services et de leurs ports, avec

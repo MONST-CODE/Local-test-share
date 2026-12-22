@@ -357,8 +357,18 @@ NET_SOURCES=(engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server
     engine/net/transport.cpp engine/net/transport_tls.cpp engine/net/chat_hub.cpp)
 # Moteur navigateur reel : la fabrique selectionne WebView2 quand il existe et
 # gere le repli. Lie au poste de commande et aux tests, jamais au moniteur CLI.
-BROWSER_SOURCES=(engine/browser/webview2_backend.cpp
-    engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp)
+# Meme liste que build.bat (BROWSER_SOURCES) : le poste de commande lie le partage
+# d'application (engine/share) sous Linux aussi, meme si le rendu WebView2 y est
+# declare indisponible a l'execution.
+# Messagerie locale (nœud web) et envoi direct : lies au programme ldevlink237.
+TRANSFER_SOURCES=(engine/transfer/safe_path.cpp engine/transfer/random_file.cpp
+    engine/transfer/relay.cpp engine/transfer/transfer.cpp)
+NODE_SOURCES=(engine/node/json.cpp engine/node/store.cpp engine/node/http.cpp
+    engine/node/gateway.cpp engine/node/local_services.cpp engine/node/node.cpp
+    engine/node/web_assets.cpp)
+BROWSER_SOURCES=(engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp
+    engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp
+    engine/share/media_wire.cpp engine/share/share_host.cpp engine/share/share_guest.cpp)
 # Design system DevLink : themes.cpp porte les palettes DevDark/DevLight et
 # l'application du style ImGui. Sans cette unite, ThemeManager ne se lie pas.
 UI_SOURCES=(app/desktop_ui/design_system/themes.cpp
@@ -367,6 +377,25 @@ UI_SOURCES=(app/desktop_ui/design_system/themes.cpp
 IMGUI_SOURCES=(imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp
     backends/imgui_impl_sdl3.cpp backends/imgui_impl_sdlrenderer3.cpp)
 HEADERS=(
+    engine/transfer/random_file.hpp
+    engine/transfer/relay.hpp
+    engine/transfer/safe_path.hpp
+    engine/transfer/secure_pipe.hpp
+    engine/transfer/transfer.hpp
+    engine/node/gateway.hpp
+    engine/node/http.hpp
+    engine/node/json.hpp
+    engine/node/local_services.hpp
+    engine/node/node.hpp
+    engine/node/store.hpp
+    engine/share/view_mapping.hpp
+    engine/share/share_policy.hpp
+    engine/share/media_wire.hpp
+    engine/share/share_host.hpp
+    engine/share/share_guest.hpp
+    engine/browser/cdp_json.hpp
+    engine/browser/egress_guard.hpp
+    engine/media/jpeg_decoder.hpp
     engine/browser/browser.hpp
     engine/browser/remote_frame.hpp
     engine/media/frame_queue.hpp
@@ -587,7 +616,7 @@ CONFIG
 }
 DIR=; BIN=; SDL_ROOT=; IMGUI_ROOT=; CXXFLAGS=(); MODEFLAGS=(); SAN=(); VERBOSE_FLAG=(); EXTRA_CXX=(); EXTRA_LINK=()
 COMMON_OBJECTS=(); MODEL_OBJECTS=(); GUI_OBJECTS=(); SDL_OBJECTS=()
-NET_OBJECTS=(); BROWSER_OBJECTS=(); UI_OBJECTS=()
+NET_OBJECTS=(); BROWSER_OBJECTS=(); UI_OBJECTS=(); NODE_OBJECTS=()
 configure_flags() {
     MODEFLAGS=(-O0 -g); SAN=()
     if [[ $MODE == release ]]; then MODEFLAGS=(-O2 -DNDEBUG); fi
@@ -650,11 +679,11 @@ build_project() {
     if (( CORE_ONLY )); then step_skip 'non requis avec --core-only'; else step_done "SDL3 ${SDL_COMMIT:0:7} $G_DOT ImGui ${IMGUI_COMMIT:0:7} $G_DOT SHA-256 OK"; fi
     say "Compilation started: $MODE, clean deterministic objects (no cache)"
     COMMON_OBJECTS=(); MODEL_OBJECTS=(); NET_OBJECTS=(); GUI_OBJECTS=()
-    BROWSER_OBJECTS=(); UI_OBJECTS=()
+    BROWSER_OBJECTS=(); UI_OBJECTS=(); NODE_OBJECTS=()
     step 'Compilation du moteur LDEVLINK237'
     UNIT_TOTAL=${#CORE_SOURCES[@]}
     if (( ! CORE_ONLY )) || (( tests )); then
-        UNIT_TOTAL=$(( UNIT_TOTAL + ${#MODEL_SOURCES[@]} + ${#NET_SOURCES[@]} + ${#BROWSER_SOURCES[@]} ))
+        UNIT_TOTAL=$(( UNIT_TOTAL + ${#MODEL_SOURCES[@]} + ${#NET_SOURCES[@]} + ${#BROWSER_SOURCES[@]} + ${#TRANSFER_SOURCES[@]} + ${#NODE_SOURCES[@]} ))
     fi
     for source in "${CORE_SOURCES[@]}"; do
         object="$DIR/objects/${source//\//_}.o"; compile_cpp "$source" "$object"; COMMON_OBJECTS+=("$object")
@@ -674,6 +703,9 @@ build_project() {
             object="$DIR/objects/${source//\//_}.o"; compile_cpp "$source" "$object"
             BROWSER_OBJECTS+=("$object")
         done
+        for source in "${TRANSFER_SOURCES[@]}" "${NODE_SOURCES[@]}"; do
+            object="$DIR/objects/${source//\//_}.o"; compile_cpp "$source" "$object"; NODE_OBJECTS+=("$object")
+        done
     fi
     step_done "$UNIT_TOTAL fichiers"
     step 'Compilation et liaison des outils en ligne de commande'
@@ -682,7 +714,14 @@ build_project() {
     link_cpp "$BIN/devlink-monitor" "${COMMON_OBJECTS[@]}" "$DIR/objects/cli.o"
     compile_cpp app/demo_service/main.cpp "$DIR/objects/demo.o"
     link_cpp "$BIN/devlink-demo-service" "${COMMON_OBJECTS[@]}" "$DIR/objects/demo.o"
-    step_done "devlink-monitor $G_DOT devlink-demo-service"
+    local cli_built="devlink-monitor $G_DOT devlink-demo-service"
+    if (( ! CORE_ONLY )) || (( tests )); then
+        UNIT_TOTAL=6
+        compile_cpp app/node/main.cpp "$DIR/objects/node.o"
+        link_cpp "$BIN/ldevlink237" "${COMMON_OBJECTS[@]}" "${MODEL_OBJECTS[@]}" "${NET_OBJECTS[@]}" "${NODE_OBJECTS[@]}" "$DIR/objects/node.o"
+        cli_built+=" $G_DOT ldevlink237"
+    fi
+    step_done "$cli_built"
     step 'Compilation de SDL3 depuis ses sources épinglées'
     if (( CORE_ONLY )); then
         step_skip 'non requis avec --core-only'
@@ -714,12 +753,17 @@ build_project() {
     fi
     if (( tests )); then
         step 'Compilation et liaison des suites de tests'
-        UNIT_TOTAL=4
+        UNIT_TOTAL=10
         compile_cpp tests/unit/test_main.cpp "$DIR/objects/unit.o"
         link_cpp "$BIN/devlink-unit-tests" "${COMMON_OBJECTS[@]}" "${MODEL_OBJECTS[@]}" "${NET_OBJECTS[@]}" "${BROWSER_OBJECTS[@]}" "$DIR/objects/unit.o"
         compile_cpp tests/integration/platform_tests.cpp "$DIR/objects/platform.o"
         link_cpp "$BIN/devlink-platform-tests" "${COMMON_OBJECTS[@]}" "${MODEL_OBJECTS[@]}" "${NET_OBJECTS[@]}" "${BROWSER_OBJECTS[@]}" "$DIR/objects/platform.o"
-        step_done 'devlink-unit-tests · devlink-platform-tests'
+        local suite
+        for suite in tests/integration/transfer_tests.cpp tests/unit/node_store_tests.cpp tests/unit/node_fuzz_tests.cpp; do
+            object="$DIR/objects/$(basename -- "$suite" .cpp).o"; compile_cpp "$suite" "$object"
+            link_cpp "$BIN/$(basename -- "$suite" .cpp)" "${COMMON_OBJECTS[@]}" "${MODEL_OBJECTS[@]}" "${NET_OBJECTS[@]}" "${NODE_OBJECTS[@]}" "$object"
+        done
+        step_done 'devlink-unit-tests · devlink-platform-tests · transfer · node-store · node-fuzz'
         step "Contrôle d'indépendance des en-têtes"
         UNIT_TOTAL=${#HEADERS[@]}; (( CORE_ONLY )) || UNIT_TOTAL=$(( UNIT_TOTAL + ${#UI_HEADERS[@]} ))
         for source in "${HEADERS[@]}"; do
@@ -794,12 +838,16 @@ expect() {
 tests() {
     step 'Exécution des tests'
     PASS=0; SKIP=0; CLI_PASS=0; UI_PASS=0; ROWS=()
-    # 4 suites + 5 controles CLI ; + 7 controles UI (+1 fenetre X11 native).
-    UNIT_TOTAL=9; (( CORE_ONLY )) || UNIT_TOTAL=16; (( CORE_ONLY || ! NATIVE_UI )) || UNIT_TOTAL=17
+    # 8 suites + 5 controles CLI ; + 7 controles UI (+1 fenetre X11 native).
+    UNIT_TOTAL=13; (( CORE_ONLY )) || UNIT_TOTAL=20; (( CORE_ONLY || ! NATIVE_UI )) || UNIT_TOTAL=21
     printf 'Native Linux tests mode=%s\n' "$MODE" > "$DIR/test-summary.txt"
     expect unit 0 '0 failures' "$BIN/devlink-unit-tests"
     expect platform 0 '0 failures' "$BIN/devlink-platform-tests"
     expect ipv6 0 '0 failures' "$BIN/devlink-platform-tests" --ipv6
+    expect transfer 0 ' 0 failures' "$BIN/transfer_tests"
+    expect node-store 0 ' 0 failures' "$BIN/node_store_tests"
+    expect node-fuzz 0 ' 0 failures' "$BIN/node_fuzz_tests"
+    expect node-version 0 'LDEVLINK237' "$BIN/ldevlink237" version
     expect demo-service 0 'SAME_HOST_INTEGRATION PASS' python3 tests/integration/demo_service_test.py "$BIN/devlink-demo-service"
     expect cli-help 0 'no probes, no server, no sharing' "$BIN/devlink-monitor" --help
     expect cli-version 0 'no sharing' "$BIN/devlink-monitor" --version
@@ -908,7 +956,7 @@ package() {
     fresh "$stage"; mkdir -p "$stage/DevLink/bin" "$stage/DevLink/docs/reports" "$stage/DevLink/licenses"
     run cp packaging/README.md "$stage/DevLink/README.md"
     run cp docs/reports/BUILD_DEPENDENCIES.md "$stage/DevLink/docs/reports/"
-    run cp "$BIN/devlink-monitor" "$BIN/devlink-desktop" "$BIN/devlink-demo-service" "$BIN/libSDL3.so.0" "$stage/DevLink/bin/"
+    run cp "$BIN/devlink-monitor" "$BIN/devlink-desktop" "$BIN/devlink-demo-service" "$BIN/ldevlink237" "$BIN/libSDL3.so.0" "$stage/DevLink/bin/"
     run cp docs/BUILD.md docs/SECURITY.md docs/QUICKSTART.md "$stage/DevLink/docs/"
     run cp third_party/DEPENDENCIES.md "$stage/DevLink/docs/"
     run cp third_party/licenses/SDL3.txt third_party/licenses/ImGui.txt third_party/licenses/Bundled-notices.txt "$stage/DevLink/licenses/"

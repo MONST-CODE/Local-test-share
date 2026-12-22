@@ -971,3 +971,7 @@ Chiffres et textes d'exemple. Ces écrans montrent ce qui nous distingue : l'app
 - Un essai réussi entre deux pays.
 
 **C'est seulement après que s'ouvre le travail sur le modèle économique.**
+
+## 12. Ce qui est réalisé
+
+La première version locale existe depuis le 22 décembre 2026 : messagerie, partage d'application à plusieurs ports, réunions, envoi direct, mode en ligne verrouillé. Le détail, les tests et les limites sont dans [le dossier de réalisation](realisation/README.md).

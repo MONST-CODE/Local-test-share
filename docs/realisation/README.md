@@ -1,0 +1,90 @@
+# LDEVLINK237 : la réalisation du 22 décembre 2026
+
+Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est assemblé, ce qui marche et ce qui ne marche pas.
+
+| Document | Contenu |
+|---|---|
+| Cette page | Le résultat, comment l'essayer, comment tout s'assemble |
+| [CHOIX.md](CHOIX.md) | Chaque décision, sa raison et ce qui a été écarté |
+| [TESTS.md](TESTS.md) | Ce qui a été vérifié, les défauts trouvés et corrigés, les mesures |
+| [LIMITES.md](LIMITES.md) | Ce qui ne marche pas, n'est pas prouvé ou reste à faire |
+
+## Ce qui existe maintenant
+
+Un seul programme, `ldevlink237`. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
+
+![La messagerie sur ordinateur](captures/15-ordinateur.png)
+
+**Messages**, le volet par défaut, pour tout le monde :
+
+- conversations à deux et groupes, réponses, réactions, modification, suppression, recherche ;
+- photos, messages vocaux, fichiers ;
+- appels audio et vidéo ;
+- fonctionnement hors réseau : un message écrit sans connexion part seul au retour.
+
+**Code**, pour les développeurs :
+
+- **Applications** : partager `localhost:3000` avec les ports dont la page a besoin, sans donner les fichiers du projet, le serveur ni la base ;
+- **Réunions** : voix, caméra et écran, 8 appareils au plus ;
+- **Envoi direct** : gros fichiers et dossiers, par plusieurs connexions, avec reprise ;
+- **Retours** : les remarques des testeurs, rangées par application.
+
+| Partager un projet | La carte que reçoit un testeur |
+|---|---|
+| ![Fenêtre de partage](captures/08-partager.png) | ![Carte de partage dans la conversation](captures/09-essayer.png) |
+
+## L'essayer
+
+Sous Windows, avec les outils décrits dans [BUILD.md](../BUILD.md) :
+
+```bat
+build.bat release
+out\windows\release\bin\ldevlink237.exe
+```
+
+1. Le navigateur s'ouvre. Écris ton prénom.
+2. Clique sur **Inviter quelqu'un** et fais scanner le code par un téléphone relié au même Wi-Fi.
+3. Le téléphone affiche un avertissement de sécurité : c'est normal, l'explication est sous le code. Voir [LIMITES.md](LIMITES.md).
+4. Pour partager un projet, lance-le, puis ouvre **Code > Applications > Partager**.
+
+Envoyer des fichiers par le terminal :
+
+```bat
+ldevlink237 recevoir C:\Recus
+ldevlink237 envoyer 192.168.1.20:41234#K7QF-2MXA-9TRD-4BCS C:\MonDossier
+```
+
+La première commande affiche le ticket à donner à l'autre personne. Le ticket ci-dessus est un exemple.
+
+## Comment tout s'assemble
+
+```
+ Téléphone / autre PC (navigateur)            Ordinateur qui héberge
+ ┌───────────────────────────┐   HTTPS   ┌──────────────────────────────────┐
+ │ web/ : interface unique   │◄─────────►│ engine/node : messagerie locale  │
+ │ file d'attente hors réseau│ WebSocket │   journal, comptes, fichiers     │
+ └───────────┬───────────────┘           │   passerelle de partage          │
+             │ WebRTC, direct            │        │ ports autorisés         │
+             ▼ entre participants        │        ▼ seulement               │
+        voix, vidéo, écran               │   localhost:3000, 5400…          │
+                                         │   base de données : jamais       │
+ Autre PC avec ldevlink237               ├──────────────────────────────────┤
+ ┌───────────────────────────┐  TLS 1.3  │ engine/transfer : envoi direct   │
+ │ envoyer / recevoir        │◄═════════►│   1 à 16 connexions, reprise     │
+ └───────────────────────────┘           └──────────────────────────────────┘
+```
+
+| Partie | Rôle | Emplacement |
+|---|---|---|
+| Transfert | Blocs répartis sur plusieurs connexions TLS, reprise vérifiée | `engine/transfer/` |
+| Relais | Met en relation deux PC sans pouvoir lire. **Verrouillé** au réseau local | `engine/transfer/relay.*` |
+| Nœud | Serveur HTTP et WebSocket, comptes, journal, fichiers | `engine/node/` |
+| Passerelle | Partage d'application à plusieurs ports | `engine/node/gateway.*` |
+| Interface | Messages et Code, embarquée dans le programme, moins de 130 Ko | `web/` |
+| Programme | Commandes `recevoir`, `envoyer`, `relais`, messagerie par défaut | `app/node/main.cpp` |
+
+Le nœud réutilise le socle déjà présent dans le dépôt : TLS, sockets, inventaire des processus, codes d'invitation. L'ancien poste SDL3/ImGui (`devlink-desktop`) reste en place et n'a pas été modifié. Les deux programmes ne se parlent pas encore.
+
+## Le mode en ligne
+
+Il est écrit, testé en local et verrouillé par une seule constante, `kOnlineEnabled` dans `engine/core/product.hpp`. Tant qu'elle est fausse, toute adresse extérieure au réseau local est refusée. L'ouvrir demande d'abord un serveur loué, un domaine, un certificat, un avis juridique et les travaux listés dans [LIMITES.md](LIMITES.md).

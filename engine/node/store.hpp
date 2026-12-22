@@ -1,0 +1,169 @@
+#pragma once
+// LDEVLINK237 — engine/node/store.hpp — la messagerie elle-même, sans réseau.
+//
+// Tout changement est un ÉVÉNEMENT : validé, écrit dans le journal, puis appliqué.
+// Au démarrage, relire le journal reconstruit l'état. Une coupure de courant ne
+// peut perdre que la ligne en cours d'écriture, jamais abîmer les précédentes.
+//
+// `rev` augmente à chaque changement visible : un téléphone qui revient après
+// une coupure demande « tout depuis rev N » et ne télécharge que la différence.
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "../core/result.hpp"
+#include "json.hpp"
+
+namespace plpt::node {
+
+using UserId = std::uint64_t;
+using ConversationId = std::uint64_t;
+using MessageId = std::uint64_t;
+
+inline constexpr std::size_t kMaxTextBytes = 8000;
+inline constexpr std::size_t kMaxUsers = 500;
+inline constexpr std::size_t kMaxMembers = 256;
+inline constexpr std::uint64_t kMaxFileBytes = std::uint64_t{4} << 30; // 4 Gio par pièce jointe.
+
+struct User {
+    UserId id = 0;
+    std::string name;
+    int color = 0;
+    bool owner = false;      // installe le nœud, invite, partage ses applications.
+    bool removed = false;
+    std::set<std::string> tokens;  // SHA-256 hexadécimal des jetons d'appareil.
+    std::set<UserId> blocked;
+    std::uint64_t rev = 0;
+};
+
+struct Membership { bool admin = false; MessageId from = 0; MessageId read = 0; };
+
+struct Conversation {
+    ConversationId id = 0;
+    bool group = false;
+    std::string title;       // vide pour une discussion à deux.
+    std::map<UserId, Membership> members;
+    std::uint64_t rev = 0;
+    std::vector<MessageId> messages;
+};
+
+struct Message {
+    MessageId id = 0;
+    ConversationId conversation = 0;
+    UserId sender = 0;       // 0 = information du système.
+    std::string client_id;   // choisi par l'appareil : un renvoi ne crée pas de doublon.
+    std::string kind;        // text, code, file, share, feedback, call, info
+    std::string text;
+    MessageId reply = 0;
+    std::uint64_t file = 0;
+    Json meta;
+    std::int64_t at = 0, edited = 0;
+    bool deleted = false;
+    std::map<std::string, std::set<UserId>> reactions;
+    std::uint64_t rev = 0;
+};
+
+struct Attachment {
+    std::uint64_t id = 0;
+    std::string name, mime;
+    std::uint64_t size = 0;
+    UserId owner = 0;
+    ConversationId conversation = 0;
+    bool complete = false;
+};
+
+class Store {
+public:
+    // `clock` : millisecondes depuis 1970, injectable pour les tests.
+    explicit Store(std::function<std::int64_t()> clock);
+    ~Store();
+    Store(const Store&) = delete;
+    Store& operator=(const Store&) = delete;
+
+    // Dossier vide = mémoire seule (tests).
+    Result<void> open(const std::filesystem::path& folder);
+    std::size_t skipped_lines() const { return skipped_; }
+    const std::filesystem::path& folder() const { return folder_; }
+
+    // --- comptes ---
+    Result<UserId> add_user(std::string_view name, bool owner);
+    Result<std::string> issue_token(UserId user);     // rendu une seule fois, jamais stocké en clair.
+    UserId user_of_token(std::string_view token) const;
+    Result<void> revoke_token(std::string_view token);
+    Result<void> remove_user(UserId actor, UserId target);
+    Result<void> rename_user(UserId user, std::string_view name, int color);
+    Result<void> set_blocked(UserId user, UserId other, bool blocked);
+    const User* user(UserId id) const;
+    UserId owner() const;
+
+    // --- conversations ---
+    Result<ConversationId> direct(UserId a, UserId b);
+    Result<ConversationId> create_group(UserId creator, std::string_view title, const std::vector<UserId>& members);
+    Result<void> rename_group(UserId actor, ConversationId id, std::string_view title);
+    Result<void> set_member(UserId actor, ConversationId id, UserId member, bool present, bool admin);
+    bool member(ConversationId id, UserId user) const;
+    const Conversation* conversation(ConversationId id) const;
+
+    // --- messages ---
+    struct Draft { ConversationId conversation = 0; std::string client_id, kind, text; MessageId reply = 0; std::uint64_t file = 0; Json meta; };
+    Result<MessageId> post(UserId sender, Draft draft);
+    // Messages fabriqués par le nœud lui-même (partage, appel, information).
+    Result<MessageId> post_system(UserId sender, ConversationId conversation, std::string_view kind, std::string_view text, Json meta);
+    Result<void> set_meta(MessageId id, Json meta);
+    Result<void> edit(UserId actor, MessageId id, std::string_view text);
+    Result<void> erase(UserId actor, MessageId id);
+    Result<void> react(UserId actor, MessageId id, std::string_view emoji, bool on);
+    Result<void> mark_read(UserId user, ConversationId conversation, MessageId upto);
+    const Message* message(MessageId id) const;
+    // Au démarrage : messages d'un type dont les métadonnées portent « on ».
+    std::vector<MessageId> live(std::string_view kind) const;
+    bool can_see(UserId user, const Message& message) const;
+
+    // --- pièces jointes ---
+    Result<std::uint64_t> declare_file(UserId owner, ConversationId conversation, std::string_view name, std::string_view mime, std::uint64_t size);
+    Result<void> complete_file(UserId owner, std::uint64_t id);
+    const Attachment* file(std::uint64_t id) const;
+    std::filesystem::path file_path(std::uint64_t id) const;
+    bool can_read_file(UserId user, const Attachment& file) const;
+
+    // --- lecture ---
+    std::uint64_t rev() const { return rev_; }
+    // Tout ce que `user` peut voir et qui a changé depuis `since` (0 = premier accès).
+    // `ids` liste toujours les conversations encore accessibles : celles qu'on a
+    // quittées disparaissent de l'appareil sans message particulier.
+    Json sync(UserId user, std::uint64_t since) const;
+    Json history(UserId user, ConversationId conversation, MessageId before, std::size_t count) const;
+    Json search(UserId user, ConversationId conversation, std::string_view query, std::size_t count) const;
+    Json to_json(const Message& message) const;
+    Json to_json(const Conversation& conversation, UserId viewer) const;
+    static Json to_json(const User& user);
+
+private:
+    Result<void> commit(const Json& event, bool durable = true);
+    bool apply(const Json& event);
+    Result<void> check_post(UserId sender, const Draft& draft) const;
+    std::function<std::int64_t()> clock_;
+    std::filesystem::path folder_;
+    struct Journal;
+    std::unique_ptr<Journal> journal_;
+    std::size_t skipped_ = 0;
+    std::uint64_t rev_ = 0;
+    std::uint64_t next_ = 1;       // un seul compteur pour toutes les identités.
+    std::map<UserId, User> users_;
+    std::map<std::string, UserId, std::less<>> tokens_;
+    std::map<ConversationId, Conversation> conversations_;
+    std::map<std::pair<UserId, UserId>, ConversationId> directs_;
+    std::map<MessageId, Message> messages_;
+    std::map<std::uint64_t, MessageId> by_rev_; // dernier changement -> message : une reprise ne relit pas tout.
+    std::map<std::pair<UserId, std::string>, MessageId> client_ids_;
+    std::map<std::uint64_t, Attachment> files_;
+};
+
+} // namespace plpt::node

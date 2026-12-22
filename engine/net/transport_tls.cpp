@@ -92,6 +92,7 @@ struct OpenSslApi {
     int (*ssl_session_set1_master_key)(SslSession*, const unsigned char*, std::size_t) = nullptr;
     unsigned long (*err_get_error)() = nullptr;
     void (*err_error_string_n)(unsigned long, char*, std::size_t) = nullptr;
+    void (*ssl_ctx_set_default_read_buffer_len)(SslContext*, std::size_t) = nullptr;
     int (*ssl_ctx_set_ciphersuites)(SslContext*, const char*) = nullptr;
     int (*evp_md_is_a)(const EvpMd*, const char*) = nullptr;
     int (*evp_q_digest)(void*, const char*, const char*, const void*, std::size_t,
@@ -167,6 +168,7 @@ const OpenSslApi& openssl_api() {
         DEVLINK_BIND(ssl_ctx_new, "SSL_CTX_new", loaded.ssl_handle);
         DEVLINK_BIND(ssl_ctx_free, "SSL_CTX_free", loaded.ssl_handle);
         DEVLINK_BIND(ssl_ctx_ctrl, "SSL_CTX_ctrl", loaded.ssl_handle);
+        DEVLINK_BIND(ssl_ctx_set_default_read_buffer_len, "SSL_CTX_set_default_read_buffer_len", loaded.ssl_handle);
         DEVLINK_BIND(ssl_ctx_set_ciphersuites, "SSL_CTX_set_ciphersuites", loaded.ssl_handle);
         DEVLINK_BIND(ssl_ctx_set_psk_use_session_callback, "SSL_CTX_set_psk_use_session_callback", loaded.ssl_handle);
         DEVLINK_BIND(ssl_ctx_set_psk_find_session_callback, "SSL_CTX_set_psk_find_session_callback", loaded.ssl_handle);
@@ -206,6 +208,7 @@ constexpr int kSslCtrlSetMinProtoVersion = 123;
 constexpr int kSslCtrlSetMaxProtoVersion = 124;
 // SSL_CTX_set_mode est une macro sur SSL_CTX_ctrl(ctx, SSL_CTRL_MODE=33, mode).
 constexpr int kSslCtrlMode = 33;
+constexpr int kSslCtrlSetReadAhead = 41;
 constexpr long kSslModeEnablePartialWrite = 0x1;
 constexpr long kSslModeAcceptMovingWriteBuffer = 0x2;
 
@@ -375,6 +378,10 @@ Result<SslContext*> make_tls_context(const OpenSslApi& api, const TlsPolicy& pol
         return Result<SslContext*>::failure(Error{ErrorCode::Internal,
             std::string("contexte TLS ") + (server ? "serveur" : "client") + " : " + diagnostic,
             "tls contexte", 0});
+    }
+    if (policy.bulk) {
+        api.ssl_ctx_ctrl(context, kSslCtrlSetReadAhead, 1, nullptr);
+        api.ssl_ctx_set_default_read_buffer_len(context, 256 * 1024);
     }
     if (server) api.ssl_ctx_set_psk_find_session_callback(context, psk_find_session_server);
     else api.ssl_ctx_set_psk_use_session_callback(context, psk_use_session_client);
@@ -757,6 +764,35 @@ Result<std::unique_ptr<ITransportFactory>> make_tls13_factory(const TlsPolicy& p
                 " max=" + std::to_string(policy.max_version) + ")", "make_tls13_factory", 0});
     }
     return Result<std::unique_ptr<ITransportFactory>>::success(std::make_unique<TlsFactory>(policy));
+}
+
+namespace {
+// OSSL_PARAM : structure publique et stable d'OpenSSL 3 (openssl/core.h).
+struct OsslParam { const char* key; unsigned int type; void* data; std::size_t size; std::size_t returned; };
+using EvpQMac = unsigned char* (*)(void*, const char*, const char*, const char*, const OsslParam*, const void*, std::size_t,
+    const unsigned char*, std::size_t, unsigned char*, std::size_t, std::size_t*);
+}
+
+Result<BlockTag> block_tag(const BlockTag& key, std::uint64_t number, std::span<const std::uint8_t> data) {
+    static const auto mac = reinterpret_cast<EvpQMac>(openssl_symbol("EVP_Q_mac"));
+    if (mac == nullptr) return Result<BlockTag>::failure({ErrorCode::Unsupported, "EVP_Q_mac absent", "block_tag"});
+    std::array<std::uint8_t, 12> iv{};
+    for (int i = 0; i < 8; ++i) iv[static_cast<std::size_t>(11 - i)] = static_cast<std::uint8_t>(number >> (8 * i));
+    constexpr unsigned kOctets = 5; // OSSL_PARAM_OCTET_STRING
+    const OsslParam params[] = {{"iv", kOctets, iv.data(), iv.size(), 0}, {nullptr, 0, nullptr, 0, 0}};
+    BlockTag tag{};
+    std::size_t length = 0;
+    if (mac(nullptr, "GMAC", nullptr, "AES-128-GCM", params, key.data(), key.size(), data.data(), data.size(),
+            tag.data(), tag.size(), &length) == nullptr || length != tag.size())
+        return Result<BlockTag>::failure({ErrorCode::Unsupported, "GMAC indisponible : " + openssl_last_error(openssl_api()), "block_tag"});
+    return Result<BlockTag>::success(tag);
+}
+
+void* openssl_symbol(const char* name) {
+    const OpenSslApi& api = openssl_api();
+    if (!api.loaded) return nullptr;
+    void* symbol = library_symbol(api.ssl_handle, name);
+    return symbol != nullptr ? symbol : library_symbol(api.crypto_handle, name);
 }
 
 bool tls13_runtime_available(std::string* reason) {

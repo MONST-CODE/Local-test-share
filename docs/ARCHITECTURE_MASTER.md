@@ -160,7 +160,7 @@ Cela ne signifie pas réécrire les couches réseau et cryptographiques éprouv�
 
 - Bureau à distance généraliste.
 - Terminal distant ou exécution de commandes sur l'hôte.
-- Transfert de fichiers arbitraires.
+- Transfert de fichiers arbitraires (entré dans le périmètre par [ADR-021](ADR/ADR-021-noeud-local-et-envoi-direct.md), avec accord du destinataire).
 - Synchronisation de code ou de dépôt.
 - Publication permanente d'une application sur Internet.
 - Accès direct de l'invité à PostgreSQL, au moteur Docker, à Supabase Studio ou aux panneaux d'administration locaux.

@@ -1,0 +1,73 @@
+# Tests, défauts corrigés et mesures
+
+Tout a été exécuté le 22 décembre 2026 sur un seul ordinateur : Windows 11, i5-8350U, 8 Go de mémoire.
+
+## Résultats sur la version optimisée
+
+| Suite | Ce qu'elle vérifie | Résultat |
+|---|---|---|
+| `devlink-unit-tests` | Socle existant | 50 cas, 22 138 contrôles, 0 échec |
+| `devlink-platform-tests` | Réseau et processus | 18 cas, 585 contrôles, 0 échec |
+| `transfer_tests` | Envoi, coupures, reprise, bloc abîmé, noms piégés, mauvais code, relais | 9 cas, 133 contrôles, 0 échec |
+| `node_store_tests` | Journal, coupure de courant, droits | 4 cas, 101 contrôles, 0 échec |
+| `node_fuzz_tests` | Données aléatoires ou déformées | 5 cas, 0 échec |
+| `node_test.mjs` | Messagerie, fichiers et partage attaqués de l'extérieur | 163 contrôles, 0 échec |
+| `browser_test.mjs` | Deux personnes dans un vrai Edge, 320 à 1280 pixels | 24 contrôles, 0 échec |
+| `bad_network_test.mjs` | 50 kb/s, 300 ms de délai, coupures | 5 contrôles, 0 échec |
+| `qr_test.mjs` | Codes QR relus par un décodeur écrit à part | 47 202 contrôles, 0 échec |
+
+Le nœud a aussi été testé dans une version qui s'arrête au premier comportement indéfini du C++ : aucun arrêt.
+
+**Non exécuté sur cet ordinateur :**
+
+- `build.bat` en entier, car il manque ici des paquets que je n'ai pas installés sans accord. Les mêmes fichiers ont été compilés par un autre script, avec les mêmes avertissements traités comme des erreurs. Le script lui-même reste à confirmer par les tests automatiques de GitHub.
+- La version Linux et l'analyse mémoire ASan.
+- Les suites `devlink-browser-tests`, `devlink-share-tests` et `devlink-desktop-e2e-tests` de l'ancien poste.
+
+Relancer les suites externes, en 45 secondes environ :
+
+```bat
+node tests\web\run.mjs out\windows\release\bin\ldevlink237.exe
+```
+
+## Défauts trouvés en testant, puis corrigés
+
+| Défaut | Conséquence | Correction |
+|---|---|---|
+| Un envoi mort bloquait le suivant pendant 60 s | Sur un réseau instable, une photo pouvait ne jamais partir | Le nouvel envoi prend la place de l'ancien et reprend au bon endroit |
+| La connexion était fermée avant la fin de la réponse | Erreurs incompréhensibles sur ligne lente | Fermeture progressive |
+| Les messages en attente partaient un par un | Retour du réseau lent, et un message pouvait rester coincé | Envoi groupé, sans doublon possible |
+| La politique de sécurité du projet partagé bloquait la passerelle | L'application partagée ne marchait pas | Politique adaptée sans être supprimée |
+| Le programme refusait de s'ouvrir sans réseau | Inutilisable Wi-Fi coupé | Il s'ouvre sur l'ordinateur et l'explique |
+| Des ports temporaires étaient cochés d'office au partage | Un testeur aurait pu atteindre un port imprévu | Décochés ; débogueurs interdits |
+| Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |
+
+L'avant-dernier est un vrai risque de sécurité : un débogueur ouvert permet d'exécuter du code sur l'ordinateur.
+
+## Réseau faible
+
+À 50 kb/s, avec 300 ms de délai et des coupures répétées, 100 messages sont arrivés, sans doublon et dans l'ordre. Une photo de 40 Ko est arrivée entière en 5 à 7 essais automatiques.
+
+## Vitesse d'envoi
+
+Mesures d'un envoi chiffré du PC vers lui-même : il lit et écrit sur le même disque, ce qui est défavorable.
+
+| Moment | Disque seul, en écriture | Envoi, 1 connexion | Envoi, 4 connexions |
+|---|---:|---:|---:|
+| Première mesure (800 Mo) | 257 Mo/s | environ 110 Mo/s | environ 205 Mo/s |
+| Seconde mesure (600 Mo), sur batterie, mémoire presque pleine | 58 à 117 Mo/s | 76 à 99 Mo/s | 85 à 89 Mo/s |
+
+Sur cet ordinateur, c'est le disque qui limite. Un câble réseau courant (1 Gb/s) plafonne vers 110 Mo/s : dans le premier cas, le programme pouvait donc le remplir. **L'objectif de 400 Mo/s n'est pas atteint ici** et reste à mesurer entre deux machines rapides, sur un réseau d'au moins 5 Gb/s.
+
+## Tests automatiques de GitHub
+
+Avant ce travail, ils échouaient sous Windows et Linux :
+
+- **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`.
+- **Windows :** GitHub installe la dernière version de SDL3 alors que le script exige une version précise. La correction est prête dans [tests-github.patch](tests-github.patch), mais **pas encore active** : GitHub refuse la modification de ce fichier sans une autorisation « workflow » que seul le propriétaire du compte peut donner. D'ici là, les tests Windows continueront d'échouer à cette étape.
+
+Les nouvelles suites C++ sont ajoutées aux deux scripts. Les suites Node.js le seront par le même correctif. Pour l'activer, après avoir donné l'autorisation :
+
+```bat
+git apply docs/realisation/tests-github.patch
+```
