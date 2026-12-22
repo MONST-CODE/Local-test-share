@@ -234,6 +234,8 @@ Chaque étape a une **porte** : on ne passe à la suivante que si elle est franc
 
 ## 8. Nouveau volet : la vision LDEVLINK237
 
+> **En cours de révision :** la [section 9](#9-stratégie-repensée--une-messagerie-pour-tous-un-atelier-pour-les-développeurs) propose de revoir le socle, le mobile et la roadmap. Elle attend validation.
+
 Date : 22 décembre 2026. Décisions du propriétaire du produit. **En cas de contradiction, cette section remplace les recommandations des sections 5 à 7.** Aucun code n'est écrit à ce stade. Les choix marqués « proposé » viennent de cette étude et restent à confirmer par un prototype.
 
 ### 8.1 L'idéologie
@@ -523,3 +525,186 @@ L'étape A du framework commence avec l'étape 3, pour ne pas écrire deux fois 
 **Risque principal :** serveur, messagerie, vidéo, transfert et framework sont chacun un projet entier. Les mener tous à la fois est la façon la plus sûre de n'en finir aucun. L'ordre ci-dessus compte autant que les idées.
 
 **Sources ajoutées :** [SpeedGeo Cameroun](https://www.speedgeo.net/statistics/cameroon), [visibilité d'un dépôt GitHub](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility), [Tātou](https://saasbrowser.com/ca/saas/472780/tatou), recherche App Store et registres de domaines (RDAP).
+
+## 9. Stratégie repensée : une messagerie pour tous, un atelier pour les développeurs
+
+Date : 22 décembre 2026. **Statut : proposition à valider.** Une fois validée, elle remplacera les points contraires de la section 8 : serveur maison (8.2), cœur WebAssembly (8.6), réseau maison (8.4) et roadmap (8.11). Le document maître et l'ADR-020 seront alors alignés. Aucun code n'est écrit.
+
+### 9.1 Ce qu'on construit
+
+> **Un seul compte, deux volets.** Messages pour parler à tout le monde. Code pour travailler, montrer et se réunir.
+
+| | Messages (par défaut) | Code |
+|---|---|---|
+| Pour qui | Parents, neveux, amis, tout le monde | Développeurs, clients, testeurs |
+| On y fait | Écrire, appeler, envoyer photos et vocaux, publier un statut | Se réunir, partager une application, un écran ou des fichiers, recevoir des retours |
+| Référence | Telegram, avec les statuts de WhatsApp | Google Meet pour les réunions, avec ce que Meet ne fait pas |
+| Premier appareil | **Téléphone** | **Ordinateur** |
+| Mots interdits | Port, serveur, protocole, clé | Aucun |
+
+**Le pont entre les deux est notre force :** le développeur partage depuis Code, son père ou son client reçoit une carte dans Messages et l'essaie d'un clic.
+
+### 9.2 Matrix : validé, pour les bonnes raisons
+
+**Correction importante : WhatsApp n'utilise pas Matrix.** Il utilise le protocole **Signal**, d'après son propre document de sécurité. En Europe, il s'ouvre depuis novembre 2025 à des applications tierces, d'abord BirdyChat et Haiket. Matrix n'en fait pas partie, à part des travaux annoncés comme expérimentaux. **Choisir Matrix ne permettra donc pas d'écrire à un contact WhatsApp.**
+
+**Pourquoi Matrix reste un bon choix**
+
+| Ce qu'il apporte déjà | Ce qu'il ne règle pas |
+|---|---|
+| Comptes, salons, historique, plusieurs appareils | L'interface, qui fera la différence |
+| Chiffrement de bout en bout du contenu | Le serveur voit encore **qui** parle à **qui** et **quand** |
+| Bibliothèques réutilisables dans un produit fermé | La récupération des clés, à rendre simple pour un parent |
+| Le temps d'une équipe entière de spécialistes | Le coût des serveurs, la modération, les notifications |
+
+**Et le propriétaire ?** WhatsApp a fait le même choix : un protocole public pour la sécurité, un produit fermé autour. **Restent à nous :** les applications, l'interface, le volet Code, le partage, la détection de projet, la qualité automatique et le transfert de fichiers. **Ne sont plus à nous :** le protocole de messagerie et le serveur de base.
+
+**Réglages proposés**
+- Notre propre serveur, **fermé aux autres serveurs Matrix** au départ : moins de spam, de modération et de risques.
+- Chiffrement **toujours actif** pour les conversations privées et les groupes. Matrix le laisse facultatif : c'est à nous de l'imposer.
+- Aucun pont vers WhatsApp, Telegram ou Discord : les ponts étudiés sont en AGPL, et ces services n'ont pas donné leur accord.
+
+### 9.3 Les dépôts analysés
+
+Données GitHub du 22 décembre 2026. Étude des licences et de la documentation, pas audit du code. Ce tableau complète ceux de la section 3.
+
+**Messagerie Matrix**
+
+| Projet | Étoiles | Licence | Notre usage |
+|---|---:|---|---|
+| [matrix-rust-sdk](https://github.com/matrix-org/matrix-rust-sdk) | 2 389 | Apache-2.0 ✅ | **Retenu** pour ordinateur et mobile |
+| [matrix-js-sdk](https://github.com/matrix-org/matrix-js-sdk) | 2 217 | Apache-2.0 ✅ | **Retenu** pour l'interface web |
+| [vodozemac](https://github.com/matrix-org/vodozemac) | 430 | Apache-2.0 ✅ | Chiffrement, déjà inclus dans le SDK Rust |
+| [Tuwunel](https://github.com/matrix-construct/tuwunel) | 2 913 | Apache-2.0 ✅ | **Serveur à essayer en premier.** Son README le dit financé surtout par la Suisse, où il sert déjà aux citoyens |
+| [Continuwuity](https://github.com/continuwuity/continuwuity) | 1 243 | Apache-2.0 ✅ | Serveur de repli |
+| [Synapse](https://github.com/element-hq/synapse) | 4 896 | AGPL ⚠️ | Référence de comparaison. Toute modification proposée en ligne devrait être publiée |
+| [mtxclient](https://github.com/Nheko-Reborn/mtxclient) | 44 | MIT ✅ | C++, mais peu actif : écarté |
+| [Element](https://github.com/element-hq/element-web), [Cinny](https://github.com/cinnyapp/cinny), [FluffyChat](https://github.com/krille-chan/fluffychat) | 13 719 / 4 027 / 3 377 | AGPL ⚠️ | Idées seulement |
+
+**Réunions**
+
+| Projet | Étoiles | Licence | Ce qu'on en retient |
+|---|---:|---|---|
+| [LiveKit](https://github.com/livekit/livekit) | 22 810 | Apache-2.0 ✅ | **Retenu** comme serveur audio et vidéo |
+| [LiveKit C++](https://github.com/livekit/client-sdk-cpp) | 74 | Apache-2.0 ✅ | Relie notre moteur C++ aux réunions. Jeune : à éprouver tôt |
+| [LiveKit Meet](https://github.com/livekit-examples/meet) | 1 015 | Apache-2.0 ✅ | Exemple complet à étudier |
+| [La Suite Meet](https://github.com/suitenumerique/meet) | 2 545 | MIT ✅ | Meet de l'État français, construit sur LiveKit. Son chiffrement de bout en bout est encore « à venir » : point à éprouver chez nous dès l'étape 1 |
+| [Jitsi Meet](https://github.com/jitsi/jitsi-meet) | 30 482 | Apache-2.0 ✅ | La référence mûre. **Plan B** |
+| [mediasoup](https://github.com/versatica/mediasoup) | 7 440 | ISC ✅ | Moteur C++ performant, mais tout le reste est à écrire |
+| [Galene](https://github.com/jech/galene) | 1 475 | MIT ✅ | Très léger : modèle de sobriété |
+| [BigBlueButton](https://github.com/bigbluebutton/bigbluebutton) | 9 307 | LGPL ⚠️ | Idées pour les cours : tableau, petits groupes |
+| [Element Call](https://github.com/element-hq/element-call) | 1 043 | AGPL ⚠️ | Idées seulement. Associe déjà Matrix et LiveKit : **notre combinaison est éprouvée** |
+
+### 9.4 Le téléphone d'abord, pour Messages
+
+**C'est le plus grand changement proposé.** Un père, une mère ou un neveu utilise WhatsApp sur son téléphone. La section 8 plaçait le mobile à l'étape 6 : à ce rythme, ils ne viendraient jamais.
+
+| Option | Avantage | Inconvénient |
+|---|---|---|
+| **A. Une interface Messages commune, en technologie web (recommandée)** | Écrite une fois pour téléphone, navigateur et ordinateur. Émojis, clavier, langues et lecteurs d'écran fonctionnent tout de suite | L'écran Messages n'est pas dessiné en C++ |
+| B. Tout en C++ avec ImGui, puis framework maison | Indépendance complète | Pas de mobile avant longtemps ; saisie de texte et accessibilité à écrire |
+
+**Avec l'option A, le C++ reste le cœur de la puissance :** capture, encodage, détection des ports, transfert de fichiers, qualité automatique, terminal. L'application Windows affiche Messages avec WebView2, **déjà utilisé par le projet**. Le framework maison devient un projet de long terme, consacré d'abord au volet Code.
+
+**Sur téléphone :** site installable d'abord, pour essayer vite ; puis vraies applications Android et iPhone, nécessaires pour faire sonner un appel de façon fiable.
+
+```text
+        MESSAGES (téléphone, web, ordinateur)      CODE (ordinateur)
+        interface commune                          moteur natif C++
+                    |                                     |
+        +-----------+------------------+------------------+
+        |                              |                  |
+   Serveur Matrix                Serveur LiveKit     Lien direct
+   messages, comptes             appels, réunions,   fichiers et partage
+   (chez nous)                   partage en ligne    en réseau local
+```
+
+### 9.5 Les réunions du volet Code
+
+![Réunion : application en direct, participants et retours](maquettes/reunion.png)
+
+Google Meet gratuit réunit jusqu'à 100 personnes, mais arrête les réunions à trois ou plus au bout de 60 minutes. Le battre sur le nombre serait coûteux et inutile. **On le bat sur le travail :**
+
+| Dans Google Meet | Dans LDEVLINK237 |
+|---|---|
+| On regarde une image de l'écran | On **manipule** l'application, chacun son tour |
+| « Tu peux cliquer là ? » | « Je te passe la main » |
+| Les défauts se perdent à l'oral | Chaque retour garde capture, page et taille d'écran |
+| La réunion finie, il ne reste rien | Notes, retours et fichiers restent dans le salon du projet |
+
+**Première version :** lien d'invitation, salle d'attente, invité sans compte dans le navigateur, micro, caméra, écran, application en direct, main levée, discussion, retours. **Palier de départ : 10 personnes**, puis 25 après mesure.
+
+**Ensuite :** calendrier, sous-titres, enregistrement. Attention : avec le chiffrement de bout en bout, le serveur ne peut pas enregistrer ; ce sera à l'appareil d'un participant de le faire, avec l'accord visible de tous.
+
+**Connexion faible :** la voix passe avant tout, puis le texte net, puis la vidéo des visages (section 8.7).
+
+### 9.6 Devenir un rival
+
+Personne ne quitte WhatsApp pour une copie de WhatsApp : ses contacts y sont. On gagne **groupe par groupe**, avec une raison d'entrer.
+
+| Face à | Sa force | Notre angle |
+|---|---|---|
+| **WhatsApp** | Tout le monde y est | Inscription sans numéro obligatoire, grands fichiers, vraie version ordinateur |
+| **Telegram** | Rapide, riche | Chiffrement de bout en bout **par défaut**, réservé chez lui aux « Secret Chats » |
+| **Discord** | Communautés, voix | Pas de pièce d'identité demandée à tous ; interface simple ; atelier intégré |
+| **Google Meet** | Rien à installer | Application manipulable, retours conservés |
+
+**Une occasion existe côté Discord :** son projet de vérification d'âge, annoncé pour mars 2026 puis repoussé au second semestre, a poussé des utilisateurs à chercher ailleurs. La presse cite Stoat, TeamSpeak, Matrix et Signal. La protection des mineurs reste une obligation : il faudra une réponse sérieuse, pas une absence de règles.
+
+**L'ordre de conquête**
+1. **Cinq équipes de développeurs** qui font leurs revues dans Code.
+2. **Leurs clients et testeurs**, qui entrent par un lien, sans compte.
+3. **Leurs familles et amis**, invités dans Messages par quelqu'un qu'ils connaissent.
+4. **Les communautés**, quand la modération est prête.
+
+**Ce qui prouvera que ça marche :** sur 100 invités, combien reviennent la semaine suivante ; combien de groupes sont encore actifs après un mois ; combien de personnes chaque utilisateur amène. Pas le nombre de téléchargements.
+
+### 9.7 Le niveau d'exigence
+
+| Moment | Exigence |
+|---|---|
+| Première ouverture | Premier message envoyé en moins d'une minute, sans aide |
+| Envoi d'un message | Affiché aussitôt, même hors ligne, puis envoyé au retour du réseau |
+| Coupure de réseau | Aucun message perdu, aucun doublon |
+| Téléphone perdu | Conversations retrouvées avec une procédure qu'un parent comprend |
+| Réunion | Un invité rejoint en deux clics |
+| Partage | Aucun port ni base exposé sans accord |
+| Accessibilité | Texte à 200 %, clavier, lecteur d'écran |
+
+### 9.8 Roadmap proposée
+
+| Étape | Contenu | Porte |
+|---|---|---|
+| **0. Assainir** | Tests automatiques réparés, dépôt privé, titulaire des droits | Tests verts sous Windows et Linux |
+| **1. Éprouver le socle** | Petits prototypes jetables : Matrix, LiveKit, interface dans WebView2 | Deux comptes échangent un message chiffré ; un appel à trois tient ; C++ publie une image dans LiveKit |
+| **2. Messages** | Inscription, contacts, conversations, groupes, photos, vocaux, notifications, téléphone | **Une famille l'utilise une semaine sans aide** |
+| **3. Code** | Réunions, application en direct, projet détecté, retours | **Une équipe y fait trois vraies revues à la place de Meet** |
+| **4. À distance** | Relais, qualité automatique, fichiers en ligne et en local | Une heure Cameroun–États-Unis reste utilisable |
+| **5. Vie quotidienne** | Appels, statuts, applications Android et iPhone | Un appel sonne à coup sûr, téléphone verrouillé |
+| **6. Ouverture** | Modération, audit de sécurité, communautés, offre payante | Audit externe sans faille grave ouverte |
+
+Si un prototype de l'étape 1 échoue, on change de brique **avant** d'avoir bâti dessus : Continuwuity pour Tuwunel, Jitsi pour LiveKit.
+
+### 9.9 La première longue session de travail
+
+Dès la stratégie validée, le travail commence **sur une branche à part**, dans cet ordre. Chaque lot est testé et enregistré avant le suivant : si la session s'arrête, ce qui est fait reste utilisable.
+
+1. **Tests automatiques :** trouver et corriger les deux échecs connus.
+2. **Matrix :** serveur local, deux comptes, message chiffré, historique retrouvé après redémarrage.
+3. **Messages :** premier écran réel, relié à Matrix, au format ordinateur et téléphone.
+4. **Réunion :** LiveKit local, trois participants, micro et partage d'écran.
+5. **Le pont :** une carte dans la conversation ouvre l'application partagée.
+
+**Livré à la fin :** un prototype qui se lance, les résultats des tests, et la liste honnête de ce qui ne marche pas. **Ce ne sera pas un rival de WhatsApp en une session**, mais la preuve que le socle tient.
+
+**Hors de portée sans vous :** essai entre plusieurs vrais appareils et depuis les États-Unis, location d'un serveur et d'un nom de domaine, comptes Google Play et Apple, dépôt privé, choix du titulaire des droits.
+
+### 9.10 À valider
+
+| # | Décision | Proposition |
+|---|---|---|
+| 1 | Socle de messagerie | **Matrix**, en sachant que WhatsApp ne l'utilise pas et qu'il ne nous y reliera pas |
+| 2 | Écran Messages | **Option A** : interface commune téléphone, web et ordinateur ; C++ pour le moteur et le volet Code |
+| 3 | Réunions | **LiveKit**, 10 personnes au départ |
+
+**Sources :** [document de sécurité de WhatsApp](https://www.whatsapp.com/security/WhatsApp-Security-Whitepaper.pdf), [Signal et WhatsApp](https://signal.org/blog/whatsapp-complete/), [ouverture de WhatsApp en Europe](https://www.engadget.com/apps/whatsapp-enables-interoperability-with-two-other-messengers-in-the-eu-140000835.html), [travaux de Matrix avec WhatsApp](https://tuta.com/blog/whatsapp-interoperable-in-europe), [métadonnées dans Matrix](https://dev.to/havenmessenger/matrix-the-open-protocol-for-federated-encrypted-messaging-2c88), [Telegram, FAQ technique](https://core.telegram.org/techfaq), [limites de Google Meet](https://tldv.io/blog/google-meet-time-limit/), [Discord et la vérification d'âge](https://techcrunch.com/2026/03/01/best-discord-alternatives-age-verification-identity-privacy).
