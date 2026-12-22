@@ -681,7 +681,7 @@ Personne ne quitte WhatsApp pour une copie de WhatsApp : ses contacts y sont. On
 | **3. Code** | Réunions, application en direct, projet détecté, retours | **Une équipe y fait trois vraies revues à la place de Meet** |
 | **4. À distance** | Relais, qualité automatique, fichiers en ligne et en local | Une heure Cameroun–États-Unis reste utilisable |
 | **5. Vie quotidienne** | Appels, statuts, applications Android et iPhone | Un appel sonne à coup sûr, téléphone verrouillé |
-| **6. Ouverture** | Modération, audit de sécurité, communautés, offre payante | Audit externe sans faille grave ouverte |
+| **6. Ouverture** | Modération, audit de sécurité, communautés, puis étude du modèle économique (section 11) | Audit externe sans faille grave ouverte |
 
 Si un prototype de l'étape 1 échoue, on change de brique **avant** d'avoir bâti dessus : Continuwuity pour Tuwunel, Jitsi pour LiveKit.
 
@@ -783,7 +783,7 @@ L'application mesure le réseau en continu et change de palier seule. Les seuils
 | Passerelle vers WhatsApp | ❌ Écarté | WhatsApp interdit les applications non officielles et peut **bannir le compte**. La passerelle étudiée est en AGPL |
 | Importer les contacts | ✅ **Retenu** | Depuis le **répertoire du téléphone**, avec accord. On ne récupère pas les discussions WhatsApp |
 | RustDesk pour le contrôle à distance | ❌ Code écarté | AGPL. Idées seulement ; dans Code, l'application partagée est déjà manipulable |
-| Commissions Mobile Money | ⏳ Plus tard, via un partenaire agréé | Voir 10.8 |
+| Commissions Mobile Money | ⏳ Après l'application complète, via un partenaire agréé | Voir 10.8 et 11.1 |
 | Mini-applications, catalogues | ⏳ Plus tard | Un seul vrai besoin d'abord |
 
 **Et Signal ?** On garde sa méthode sans sa bibliothèque : [vodozemac](https://github.com/matrix-org/vodozemac), le chiffrement de Matrix, utilise le même principe de **Double Ratchet**. Il est sous licence Apache-2.0 et a été audité par Least Authority, sans faille importante trouvée. **C'est donc Matrix qui nous donne une sécurité de la famille Signal dans un produit fermé.**
@@ -847,7 +847,7 @@ La limite est donc **la connexion montante et la fiabilité**, pas l'ordinateur.
 
 - **Données personnelles :** la loi camerounaise n° 2024/017 s'applique depuis le **23 juin 2026**. Elle encadre le consentement, la sécurité, les fuites et les **transferts à l'étranger**. Un serveur en Europe est donc un point à faire valider par un juriste avant l'ouverture au public.
 - **Paiement :** en zone CEMAC, fournir un service de paiement demande un **agrément** (règlement n° 04/18). Nous ne gardons donc **jamais** l'argent : on passe par un prestataire agréé. Des articles évoquent 1,5 à 2,5 % de frais marchands, à confirmer avec MTN et Orange ; notre commission s'ajouterait à ces frais.
-- **Premier revenu conseillé :** un abonnement pour les développeurs (liens permanents, réunions plus grandes, historique de retours). Il ne demande pas de devenir un service de paiement.
+- **Modèle économique :** reporté après l'application complète, par décision du 22 décembre 2026 (section 11.1).
 
 ### 10.9 La première niche
 
@@ -884,3 +884,90 @@ La limite est donc **la connexion montante et la fiabilité**, pas l'ordinateur.
 | 6 | Serveur | Laptop existant pour tester ; **petit serveur loué** au premier vrai utilisateur |
 
 **Sources :** [usage mobile au Cameroun](https://meatechwatch.com/2026/01/27/digital-development-efforts-ramp-up-in-cameroon-and-madagascar/), [couverture 2G–4G](https://www.businessincameroon.com/public-management/1806-14767-75-of-cameroonians-now-on-3g-or-4g-networks-itu-reports), [Starlink : connexions entrantes](https://starlink.com/support/article/1192f3ef-2a17-31d9-261a-a59d215629f4), [Starlink : IP publique et offre Priority](https://natchecker.com/blog/starlink-port-forwarding), [Starlink au Cameroun](https://newswatchcameroon.com/cameroon-starlink-licensing-stalls-over-security-sovereignty-concerns/), [saisies et négociation](https://camertoday.com/starlink-in-africa-the-connectivity-promise-against-the-sovereignty-and-security-reckoning/), [prix des serveurs](https://dev.to/hostingsift/is-hetzner-still-the-cheapest-vps-we-priced-24-alternatives-october-2026-271g), [essais de LiveKit](https://docs.livekit.io/transport/self-hosting/benchmark/), [WhatsApp et Erlang](https://blog.whatsapp.com/1-million-is-so-2011), [applications WhatsApp non officielles](https://faq.whatsapp.com/1217634902127718), [passerelle WhatsApp](https://docs.mau.fi/bridges/go/whatsapp/authentication.html), [libsignal](https://github.com/signalapp/libsignal), [synchronisation de Matrix, présentation de la conférence 2024](https://2025.matrix.org/documents/talk_slides/LAB3%202024-09-20%2010_15%20Matthew%20-%20Matrix%202.0%20is%20Here_%20The%20Matrix%20Conference%20Keynote.pdf), [loi 2024/017](https://droitmediasfinance.com/index.php/actualites/droit-tech-fintech/1297-cameroun-la-loi-sur-la-protection-des-donnees-a-caractere-personnel-entre-en-vigueur-ce-23-juin-2026), [règlement CEMAC 04/18](https://www.beac.int/supervision-bancaire/reglements-de-cobac/), [frais Mobile Money](https://kolonell.com/en/blog/mtn-momo-merchant-fees-cameroon-2026).
+
+## 11. L'application complète d'abord, l'argent ensuite
+
+Date : 22 décembre 2026. **Décision prise :** on conçoit et on construit d'abord une application complète, belle et qui fonctionne bien. Le modèle économique sera étudié **après**. Le contenu détaillé ci-dessous est une proposition.
+
+### 11.1 L'ordre du travail
+
+1. **Fonctions, design et interface** : cette section.
+2. **Construction et essais** avec de vrais utilisateurs.
+3. **Modèle économique**, une fois l'application complète et utilisée. Pistes gardées pour ce moment, sans choix : offre pour certains utilisateurs, ou monnaie interne à la manière des **étoiles de Telegram**.
+
+D'ici là, **aucun écran de paiement, aucune publicité, aucune fonction bridée**. Une seule précaution : mesurer ce que coûte le serveur par utilisateur, pour décider plus tard avec de vrais chiffres.
+
+### 11.2 Les fonctions du volet Messages
+
+**V1** = nécessaire pour qu'un groupe remplace son application actuelle. **V2** = juste après. **Plus tard** = quand le reste est solide.
+
+| Domaine | V1 | V2 | Plus tard |
+|---|---|---|---|
+| Compte | Nom, photo, numéro facultatif, récupération simple | Plusieurs appareils gérés depuis une liste | Plusieurs comptes |
+| Trouver quelqu'un | QR code, lien, identifiant | Répertoire du téléphone, avec accord | – |
+| Écrire | Texte, réponse, réaction, modification, suppression, mention | Messages programmés, brouillons partagés entre appareils | Traduction |
+| Médias | Photo, vocal, fichier avec reprise | Vidéo compressée, vocal accéléré | Autocollants maison |
+| Groupes | Création, administrateurs, lien d'invitation | Sujets, sondages, dossiers | Canaux, grandes communautés |
+| Appels | Appel vocal à deux | Vidéo, appel de groupe | – |
+| Statuts | – | Photo ou texte pendant 24 h, choix du public | Vidéo |
+| Retrouver | Recherche dans une conversation | Recherche partout, messages enregistrés | – |
+| Sécurité | Chiffrement, blocage, signalement, verrouillage | Messages qui disparaissent | – |
+| Réseau faible | File d'attente, poids affiché, mode économie | Compteur détaillé, envoi direct en wifi | Téléphone à téléphone sans Internet |
+
+### 11.3 Les fonctions du volet Code
+
+| Domaine | V1 | V2 | Plus tard |
+|---|---|---|---|
+| Partager une application | Projet détecté avec ses ports, réseau local, base protégée | Lien public temporaire | Adresse réservée |
+| Se réunir | Lien, salle d'attente, voix, écran, 10 personnes | Caméras, main levée, prise de contrôle, 25 personnes | Calendrier, sous-titres |
+| Retours | Capture, page, taille d'écran, commentaire | Dessin sur l'écran, état « corrigé » | Lien avec GitHub |
+| Fichiers | Envoi avec reprise, vitesse affichée | Envoi par terminal | Dossier synchronisé |
+| Code | Extrait de code coloré dans la discussion | Dépôt lié au salon | Édition à plusieurs |
+
+### 11.4 Pour les étudiants, d'un campus à l'autre
+
+Premier public complet visé : **les étudiants d'un même établissement**, puis des étudiants de n'importe quel pays.
+
+| Besoin | Réponse |
+|---|---|
+| Former le groupe du cours | QR code affiché en classe |
+| Rendre un projet à plusieurs | Un salon par projet, avec fichiers, réunion et application partagée |
+| Partager un gros fichier sans forfait | Envoi direct si le wifi du campus le permet, sinon par le serveur |
+| Travailler avec un étudiant à l'étranger | Heure locale de chacun affichée, français et anglais dès la V1 |
+| Connexions très inégales | Chacun reçoit la qualité que **sa** connexion permet, sans ralentir les autres |
+
+### 11.5 Le design : cinq règles
+
+1. **Une mère comprend Messages sans explication.** Aucun mot technique.
+2. **Une action principale par écran**, toujours au même endroit.
+3. **Le réseau n'est jamais un mystère.** L'application dit ce qui se passe et ce qu'elle va faire.
+4. **Rien ne se perd.** Un message écrit est gardé, même téléphone éteint juste après.
+5. **On reconnaît LDEVLINK237 sans logo** : cuivre, crème, brun, et la carte vivante.
+
+### 11.6 Les écrans du réseau faible
+
+![Premier lancement, conversation sans réseau, appel avec connexion faible, données mobiles](maquettes/reseau-faible.png)
+
+Chiffres et textes d'exemple. Ces écrans montrent ce qui nous distingue : l'application reste utilisable et claire quand la connexion ne l'est pas.
+
+### 11.7 Tous les écrans à dessiner
+
+| Volet | Faits | Restants |
+|---|---|---|
+| Entrée | Premier lancement | Connexion, récupération du compte, ajout du premier contact |
+| Messages, téléphone | Liste, conversation sans réseau, appel faible, données | Conversation normale, groupe, statuts, appel entrant, recherche, réglages |
+| Messages, ordinateur | Conversation (clair) | Version sombre, infos du groupe, recherche |
+| Code, ordinateur | Projet, réunion | Choix de ce qu'on partage, salle d'attente, fichiers, liste des retours, version claire |
+| Code, téléphone | Application partagée | Rejoindre une réunion, signaler un défaut |
+| Partout | – | États vides, chargement, erreurs |
+
+**Ordre conseillé :** entrée, puis parcours Messages complet sur téléphone, puis Code. Ensuite un **prototype cliquable** essayé par cinq personnes, dont au moins deux qui ne sont pas informaticiennes, avant de construire les écrans définitifs.
+
+### 11.8 Quand peut-on dire « complète » ?
+
+- Toutes les fonctions V1 marchent sur Android, navigateur et Windows.
+- **30 étudiants l'utilisent pendant deux semaines** pour un vrai projet, sans revenir à leur ancienne application pour ce projet.
+- Aucun message perdu pendant l'essai, y compris sur le banc de mauvais réseau (10.10).
+- Un essai réussi entre deux pays.
+
+**C'est seulement après que s'ouvre le travail sur le modèle économique.**
