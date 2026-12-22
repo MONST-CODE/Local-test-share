@@ -13,6 +13,7 @@
 // s'appellent `local_interface`. Les champs Winsock (`imr_interface`,
 // `ipv6mr_interface`) ne sont pas touchés : la macro ne remplace que le jeton exact.
 #include <iphlpapi.h>
+#include <mstcpip.h> // SIO_KEEPALIVE_VALS / struct tcp_keepalive
 #else
 #include <ifaddrs.h>
 #include <net/if.h>
@@ -408,6 +409,12 @@ Socket& Socket::operator=(Socket&& other) noexcept {
     return *this;
 }
 
+NativeSocket Socket::release() {
+    const NativeSocket handle = handle_;
+    handle_ = kInvalidSocket;
+    return handle;
+}
+
 void Socket::close() {
     if (handle_ == kInvalidSocket) return;
     destroy(raw(handle_));
@@ -477,6 +484,57 @@ Result<void> Socket::set_nonblocking(bool enabled) {
 }
 
 Result<void> Socket::set_no_delay(bool enabled) { return option(IPPROTO_TCP, TCP_NODELAY, enabled ? 1 : 0, "TCP_NODELAY"); }
+Result<void> Socket::set_keepalive(bool enabled, const KeepAlivePolicy& policy) {
+    if (!valid()) return Result<void>::failure({ErrorCode::InvalidState, "socket fermé", "SO_KEEPALIVE"});
+    if (protocol_ != TransportProtocol::Tcp)
+        return Result<void>::failure({ErrorCode::InvalidArgument, "keepalive réservé aux sockets TCP", "SO_KEEPALIVE"});
+    return apply_tcp_keepalive(handle_, enabled, policy);
+}
+
+Result<void> apply_tcp_keepalive(NativeSocket handle, bool enabled, const KeepAlivePolicy& policy) {
+    if (handle == kInvalidSocket) return Result<void>::failure({ErrorCode::InvalidState, "socket fermé", "SO_KEEPALIVE"});
+    if (enabled && (policy.idle.count() <= 0 || policy.interval.count() <= 0 || policy.probes == 0 ||
+                    policy.idle.count() > 86400 || policy.interval.count() > 3600 || policy.probes > 127))
+        return Result<void>::failure({ErrorCode::InvalidArgument, "politique keepalive hors bornes", "SO_KEEPALIVE"});
+    const auto fd = raw(handle);
+#ifdef _WIN32
+    // SIO_KEEPALIVE_VALS active ET règle le keepalive en un seul appel (Windows
+    // 2000+). Le nombre de sondes est fixé par l'OS (10) : `probes` est ignoré.
+    tcp_keepalive settings{};
+    settings.onoff = enabled ? 1u : 0u;
+    settings.keepalivetime = static_cast<ULONG>(policy.idle.count() * 1000);
+    settings.keepaliveinterval = static_cast<ULONG>(policy.interval.count() * 1000);
+    DWORD returned = 0;
+    if (::WSAIoctl(fd, SIO_KEEPALIVE_VALS, &settings, sizeof(settings), nullptr, 0, &returned, nullptr, nullptr) != 0)
+        return Result<void>::failure(Socket::io_error("WSAIoctl", "SIO_KEEPALIVE_VALS", Socket::last_error()));
+#else
+    const int on = enabled ? 1 : 0;
+    if (::setsockopt(fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof(on)) != 0)
+        return Result<void>::failure(Socket::io_error("setsockopt", "SO_KEEPALIVE", Socket::last_error()));
+    if (!enabled) return Result<void>::success();
+    const int idle = static_cast<int>(policy.idle.count());
+    const int interval = static_cast<int>(policy.interval.count());
+    const int probes = static_cast<int>(policy.probes);
+#if defined(TCP_KEEPIDLE)
+    if (::setsockopt(fd, IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof(idle)) != 0)
+        return Result<void>::failure(Socket::io_error("setsockopt", "TCP_KEEPIDLE", Socket::last_error()));
+#elif defined(TCP_KEEPALIVE) // macOS : même sens, autre nom.
+    if (::setsockopt(fd, IPPROTO_TCP, TCP_KEEPALIVE, &idle, sizeof(idle)) != 0)
+        return Result<void>::failure(Socket::io_error("setsockopt", "TCP_KEEPALIVE", Socket::last_error()));
+#endif
+#if defined(TCP_KEEPINTVL)
+    if (::setsockopt(fd, IPPROTO_TCP, TCP_KEEPINTVL, &interval, sizeof(interval)) != 0)
+        return Result<void>::failure(Socket::io_error("setsockopt", "TCP_KEEPINTVL", Socket::last_error()));
+#endif
+#if defined(TCP_KEEPCNT)
+    if (::setsockopt(fd, IPPROTO_TCP, TCP_KEEPCNT, &probes, sizeof(probes)) != 0)
+        return Result<void>::failure(Socket::io_error("setsockopt", "TCP_KEEPCNT", Socket::last_error()));
+#endif
+    (void)interval; (void)probes;
+#endif
+    return Result<void>::success();
+}
+
 Result<void> Socket::set_broadcast(bool enabled) { return option(SOL_SOCKET, SO_BROADCAST, enabled ? 1 : 0, "SO_BROADCAST"); }
 Result<void> Socket::set_ipv6_only(bool enabled) { return option(IPPROTO_IPV6, IPV6_V6ONLY, enabled ? 1 : 0, "IPV6_V6ONLY"); }
 Result<void> Socket::set_receive_buffer(std::uint32_t bytes) { return option(SOL_SOCKET, SO_RCVBUF, static_cast<int>(bytes), "SO_RCVBUF"); }

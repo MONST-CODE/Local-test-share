@@ -1,7 +1,10 @@
-﻿#include <algorithm>
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
+#include <filesystem>
 #include <limits>
+#include <memory>
 #include <random>
 #include <type_traits>
 #include "tests/test_harness.hpp"
@@ -14,14 +17,23 @@
 #include "engine/protocol/envelope.hpp"
 #include "engine/resource_manager/resource.hpp"
 #include "engine/core/digest.hpp"
+#include "engine/core/mac.hpp"
 #include "engine/core/format.hpp"
 #include "engine/core/secrets.hpp"
 #include "engine/net/discovery.hpp"
 #include "engine/net/proxy.hpp"
 #include "engine/net/wire.hpp"
-#include "engine/net/secure_channel.hpp"
 #include "engine/browser/remote_frame.hpp"
+#include "engine/media/frame_queue.hpp"
 #include "engine/browser/webview2_backend.hpp"
+#include "engine/share/media_wire.hpp"
+#include "engine/share/share_policy.hpp"
+#include "engine/share/view_mapping.hpp"
+#include "engine/media/jpeg_codec.hpp"
+#include "engine/media/jpeg_decoder.hpp"
+#include "engine/net/transport.hpp"
+#include "engine/net/chat_hub.hpp"
+#include "engine/platform/socket.hpp"
 
 using namespace plpt;
 using namespace plpt::model;
@@ -235,13 +247,15 @@ void roles_contexts_control_and_revocation() {
     CHECK(!role_has_capability(Role::Host, static_cast<Capability>(255)));
     CHECK(!role_has_capability(static_cast<Role>(255), Capability::ViewStream));
 }
-void five_model_guests_and_capacity() {
+void model_guest_capacity_is_configured_and_bounded() {
     ManualClock clock;
-    Session session(SessionId{1}, {}, clock); ready(session);
-    for (std::uint64_t i = 1; i <= 5; ++i) CHECK(session.admit_verified_guest(Role::IndependentTester, ContextId{i}));
-    auto sixth = session.admit_verified_guest(Role::IndependentTester, ContextId{6});
-    REQUIRE(!sixth); CHECK_EQ(sixth.error().code, ErrorCode::CapacityExceeded);
-    CHECK_EQ(session.active_count(), 5U); // modèles, PAS cinq navigateurs ou cinq PCs.
+    SessionPolicy policy;
+    policy.max_participants = 64; // protocol safety ceiling, not a Wi-Fi estimate.
+    Session session(SessionId{1}, policy, clock); ready(session);
+    for (std::uint64_t i = 1; i <= 64; ++i) CHECK(session.admit_verified_guest(Role::IndependentTester, ContextId{i}));
+    auto overflow = session.admit_verified_guest(Role::IndependentTester, ContextId{65});
+    REQUIRE(!overflow); CHECK_EQ(overflow.error().code, ErrorCode::CapacityExceeded);
+    CHECK_EQ(session.active_count(), 64U);
 }
 void messages_dm_privacy_and_read_receipts() {
     ManualClock clock;
@@ -306,15 +320,215 @@ void protocol_golden_and_bounds() {
         auto corrupt = encoded.value(); corrupt[offset] = 0xFF; CHECK(!decode_envelope(corrupt));
     }
     // Même majeur obligatoire, révision mineure inférieure ou égale acceptée.
-    // 1.2 porte le secret de reprise ; 1.3 n'existe pas et doit être refusé.
-    CHECK(negotiate_version(1, 0)); CHECK(negotiate_version(1, 1)); CHECK(negotiate_version(1, 2));
-    CHECK(!negotiate_version(1, 3)); CHECK(!negotiate_version(2, 0)); CHECK(!negotiate_version(0, 1));
+    // 1.3 : upgrade TLS (ADR-016) ; 1.4 : offre média (ADR-018) ; 1.5 : signalements.
+    // La révision suivante, qui n'existe pas encore, doit être refusée.
+    for (std::uint16_t minor = 0; minor <= kProtocolMinor; ++minor) CHECK(negotiate_version(1, minor));
+    CHECK_EQ(kProtocolMinor, 6);
+    CHECK(!negotiate_version(1, static_cast<std::uint16_t>(kProtocolMinor + 1)));
+    CHECK(!negotiate_version(2, 0)); CHECK(!negotiate_version(0, 1));
     e.payload.resize(8193); CHECK(!encode_envelope(e));
     e = chat(); e.type = static_cast<MessageType>(999); CHECK(!encode_envelope(e));
     e = chat(); e.flags = 1; CHECK(!encode_envelope(e));
     e = chat(); e.participant = {}; CHECK(!encode_envelope(e));
     e = chat(); e.sequence = 0; CHECK(!encode_envelope(e));
 }
+// ---------------------------------------------------------------------------
+// ADR-017 : HMAC-SHA256 (RFC 2104) sur le fournisseur d'empreintes de l'OS.
+// Les vecteurs RFC 4231 sont la preuve que la construction est exacte : une
+// erreur de construction donnerait des MAC différents de la norme.
+// ---------------------------------------------------------------------------
+void hmac_sha256_matches_rfc4231() {
+    const auto provider = digest_provider();
+    REQUIRE(provider.available);   // sans fournisseur, aucune preuve n'est possible.
+    struct Vector { std::vector<std::uint8_t> key; std::string data; const char* hex; };
+    const std::vector<Vector> vectors = {
+        {std::vector<std::uint8_t>(20, 0x0b), "Hi There",
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"},
+        {std::vector<std::uint8_t>{'J', 'e', 'f', 'e'}, "what do ya want for nothing?",
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"},
+        {std::vector<std::uint8_t>(20, 0xaa), std::string(50, '\xdd'),
+            "773ea91e36800e46854db8ebd09181a72959098b3ef8c122d9635514ced565fe"},
+        {std::vector<std::uint8_t>(131, 0xaa), "Test Using Larger Than Block-Size Key - Hash Key First",
+            "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"},
+        {std::vector<std::uint8_t>(131, 0xaa),
+            "This is a test using a larger than block-size key and a larger than block-size data. "
+            "The key needs to be hashed before being used by the HMAC algorithm.",
+            "9b09ffa71b942fcb27635fbcd5b0e944bfdc63644f0713938a7f51535c3a35e2"},
+    };
+    for (std::size_t index = 0; index < vectors.size(); ++index) {
+        const auto& vector = vectors[index];
+        auto mac = hmac_sha256(vector.key,
+            {reinterpret_cast<const std::uint8_t*>(vector.data.data()), vector.data.size()});
+        REQUIRE(mac);
+        CHECK_EQ(mac.value().size(), kHmacSha256Size);
+        CHECK_EQ(to_hex(mac.value()), std::string(vector.hex));  // vecteur RFC 4231
+    }
+    // Clé vide et message vide : définis, pas une erreur silencieuse.
+    auto empty = hmac_sha256(std::span<const std::uint8_t>{}, std::span<const std::uint8_t>{});
+    REQUIRE(empty);
+    CHECK_EQ(to_hex(empty.value()),
+        std::string("b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"));
+    // Surcharge string_view cohérente avec la surcharge binaire.
+    auto by_string = hmac_sha256(std::string_view("clé"), std::string_view("message"));
+    REQUIRE(by_string);
+    const std::string key = "clé";
+    const std::string message = "message";
+    auto by_span = hmac_sha256({reinterpret_cast<const std::uint8_t*>(key.data()), key.size()},
+        {reinterpret_cast<const std::uint8_t*>(message.data()), message.size()});
+    REQUIRE(by_span);
+    CHECK(mac_equals(by_string.value(), by_span.value()));
+    // Comparaison à temps constant : une seule différence invalide la preuve.
+    auto altered = by_string.value();
+    altered[altered.size() - 1] ^= 0x01;
+    CHECK(!mac_equals(by_string.value(), altered));
+    CHECK(!mac_equals(by_string.value(), std::span<const std::uint8_t>(by_string.value()).first(31)));
+}
+
+// ---------------------------------------------------------------------------
+// ADR-017 : défi-réponse du protocole 1.3. Aucun secret ne transite ; les
+// preuves sont liées au nonce, à la session et à la nature du secret.
+// ---------------------------------------------------------------------------
+void challenge_response_codec_and_derivation() {
+    using namespace plpt::net;
+    auto code = generate_invite_code(); REQUIRE(code);
+    auto resume = generate_resume_secret(); REQUIRE(resume);
+    std::vector<std::uint8_t> nonce(kAuthNonceBytes);
+    SecureRandom random; REQUIRE(random.fill(nonce));
+    const std::vector<std::uint8_t> code_bytes(code.value().bytes.begin(), code.value().bytes.end());
+    const std::vector<std::uint8_t> resume_bytes(resume.value().begin(), resume.value().end());
+
+    // Défi : aller-retour exact, nonce public de taille imposée.
+    AuthChallenge challenge; challenge.nonce = nonce;
+    auto encoded_challenge = encode_auth_challenge(challenge); REQUIRE(encoded_challenge);
+    auto challenge_back = decode_auth_challenge(encoded_challenge.value()); REQUIRE(challenge_back);
+    CHECK_EQ(challenge_back.value().nonce, nonce);
+    AuthChallenge short_nonce; short_nonce.nonce.assign(nonce.begin(), nonce.begin() + 16);
+    CHECK(!encode_auth_challenge(short_nonce));            // encodeur : jamais un nonce tronqué
+    auto truncated = encoded_challenge.value(); truncated.pop_back();
+    CHECK(!decode_auth_challenge(truncated));              // décodeur : troncature refusée
+    auto padded = encoded_challenge.value(); padded.push_back(0);
+    CHECK(!decode_auth_challenge(padded));                 // octets surnuméraires refusés
+
+    // Preuve : une ou deux preuves, jamais aucune.
+    auto invite_proof = compute_auth_proof(code_bytes, nonce, 4242, AuthProofKind::InviteCode);
+    REQUIRE(invite_proof);
+    auto resume_proof = compute_auth_proof(resume_bytes, nonce, 4242, AuthProofKind::ResumeSecret);
+    REQUIRE(resume_proof);
+    CHECK_EQ(invite_proof.value().size(), kAuthProofBytes);
+    CHECK(!mac_equals(invite_proof.value(), resume_proof.value()));
+    AuthProof both; both.invite_proof = invite_proof.value(); both.resume_proof = resume_proof.value();
+    auto encoded_both = encode_auth_proof(both); REQUIRE(encoded_both);
+    auto both_back = decode_auth_proof(encoded_both.value()); REQUIRE(both_back);
+    CHECK_EQ(both_back.value().invite_proof, invite_proof.value());
+    CHECK_EQ(both_back.value().resume_proof, resume_proof.value());
+    AuthProof invite_only; invite_only.invite_proof = invite_proof.value();
+    auto encoded_invite = encode_auth_proof(invite_only); REQUIRE(encoded_invite);
+    auto invite_back = decode_auth_proof(encoded_invite.value()); REQUIRE(invite_back);
+    CHECK(invite_back.value().resume_proof.empty());
+    AuthProof none;
+    CHECK(!encode_auth_proof(none));                       // aucune preuve = refus
+    auto tampered = encoded_invite.value(); tampered.pop_back();
+    CHECK(!decode_auth_proof(tampered));
+    // Une preuve de mauvaise taille est refusée à l'encodage comme au décodage.
+    AuthProof bogus; bogus.invite_proof.assign(31, 0x5a);
+    CHECK(!encode_auth_proof(bogus));
+
+    // La preuve dépend du nonce, de la session et de la nature du secret :
+    // aucune réutilisation possible d'une capture.
+    std::vector<std::uint8_t> other_nonce(kAuthNonceBytes, 0x11);
+    auto other = compute_auth_proof(code_bytes, other_nonce, 4242, AuthProofKind::InviteCode);
+    REQUIRE(other);
+    CHECK(!mac_equals(other.value(), invite_proof.value()));
+    auto other_session = compute_auth_proof(code_bytes, nonce, 4243, AuthProofKind::InviteCode);
+    REQUIRE(other_session);
+    CHECK(!mac_equals(other_session.value(), invite_proof.value()));
+    auto other_kind = compute_auth_proof(code_bytes, nonce, 4242, AuthProofKind::ResumeSecret);
+    REQUIRE(other_kind);
+    CHECK(!mac_equals(other_kind.value(), invite_proof.value()));
+    // Le message authentifié est explicite et borné.
+    const auto message = auth_proof_message(nonce, 4242, AuthProofKind::InviteCode);
+    CHECK_EQ(message.size(), kAuthNonceBytes + 9);
+    CHECK_EQ(message.back(), static_cast<std::uint8_t>(AuthProofKind::InviteCode));
+    // Nonce hors taille : refus, jamais de preuve sur un contexte faux.
+    CHECK(!compute_auth_proof(code_bytes, std::span<const std::uint8_t>(nonce).first(8), 4242,
+        AuthProofKind::InviteCode));
+    // Secret vide : refus explicite (pas de MAC sur clé vide silencieuse).
+    CHECK(!compute_auth_proof(std::span<const std::uint8_t>{}, nonce, 4242, AuthProofKind::InviteCode));
+
+    // Notice d'upgrade : publique, sans secret, liée au nonce vérifié.
+    TlsUpgradeNotice notice;
+    notice.identity = "dl-s4242-abcd";
+    notice.secret_kind = AuthProofKind::ResumeSecret;
+    notice.nonce = nonce;
+    auto encoded_notice = encode_tls_upgrade(notice); REQUIRE(encoded_notice);
+    auto notice_back = decode_tls_upgrade(encoded_notice.value()); REQUIRE(notice_back);
+    CHECK_EQ(notice_back.value().identity, notice.identity);
+    CHECK(notice_back.value().secret_kind == AuthProofKind::ResumeSecret);
+    CHECK_EQ(notice_back.value().nonce, nonce);
+    TlsUpgradeNotice empty_identity = notice; empty_identity.identity.clear();
+    CHECK(!encode_tls_upgrade(empty_identity));
+    TlsUpgradeNotice control_identity = notice; control_identity.identity = "dl\ns7";
+    CHECK(!encode_tls_upgrade(control_identity));
+    TlsUpgradeNotice long_identity = notice; long_identity.identity.assign(129, 'a');
+    CHECK(!encode_tls_upgrade(long_identity));
+    TlsUpgradeNotice wrong_nonce = notice; wrong_nonce.nonce.assign(kAuthNonceBytes - 1, 0x22);
+    CHECK(!encode_tls_upgrade(wrong_nonce));
+    auto notice_truncated = encoded_notice.value(); notice_truncated.pop_back();
+    CHECK(!decode_tls_upgrade(notice_truncated));
+
+    // Secret de transport : dérivé localement, identique des deux côtés, lié au
+    // contexte, et jamais égal au secret ni à sa simple empreinte.
+    auto host_secret = derive_transport_secret(code_bytes, nonce, 4242, notice.identity);
+    REQUIRE(host_secret);
+    auto guest_secret = derive_transport_secret(code_bytes, nonce, 4242, notice.identity);
+    REQUIRE(guest_secret);
+    CHECK_EQ(host_secret.value(), guest_secret.value());
+    CHECK(host_secret.value().size() >= 16);               // borne de la fabrique TLS
+    CHECK_EQ(host_secret.value().size(), 64U);             // hexadécimal de 32 octets
+    for (const char digit : host_secret.value())
+        CHECK((digit >= '0' && digit <= '9') || (digit >= 'a' && digit <= 'f'));
+    CHECK(host_secret.value() != to_hex(code_bytes));
+    auto other_identity = derive_transport_secret(code_bytes, nonce, 4242, "dl-s4242-autre");
+    REQUIRE(other_identity);
+    CHECK(other_identity.value() != host_secret.value());
+    auto other_nonce_secret = derive_transport_secret(code_bytes, other_nonce, 4242, notice.identity);
+    REQUIRE(other_nonce_secret);
+    CHECK(other_nonce_secret.value() != host_secret.value());
+    auto resume_secret_derived = derive_transport_secret(resume_bytes, nonce, 4242, notice.identity);
+    REQUIRE(resume_secret_derived);
+    CHECK(resume_secret_derived.value() != host_secret.value());
+    CHECK(!derive_transport_secret(code_bytes, std::span<const std::uint8_t>(nonce).first(4), 4242,
+        notice.identity));
+    CHECK(!derive_transport_secret(std::span<const std::uint8_t>{}, nonce, 4242, notice.identity));
+    CHECK(!derive_transport_secret(code_bytes, nonce, 4242, std::string()));
+
+    // Trames d'AVANT admission (ADR-017) : participant nul accepté pour le défi,
+    // la preuve et la notice d'upgrade ; refusé pour le reste du protocole, qui
+    // exige une place attribuée. Séquence et session restent obligatoires :
+    // aucune de ces trames n'est rejouable.
+    auto framed_proof = frame(MessageType::AuthProof, SessionId{4242}, ParticipantId{}, 1, encoded_invite.value());
+    REQUIRE(framed_proof);
+    auto framed_notice = frame(MessageType::TlsUpgrade, SessionId{4242}, ParticipantId{}, 1, encoded_notice.value());
+    REQUIRE(framed_notice);
+    CHECK(!frame(MessageType::Chat, SessionId{4242}, ParticipantId{}, 1, encoded_challenge.value()));
+    CHECK(!frame(MessageType::ServiceList, SessionId{4242}, ParticipantId{}, 1, encoded_challenge.value()));
+    CHECK(!frame(MessageType::AuthChallenge, SessionId{4242}, ParticipantId{}, 0, encoded_challenge.value()));
+    CHECK(!frame(MessageType::AuthProof, SessionId{4242}, ParticipantId{}, 0, encoded_invite.value()));
+    CHECK(!frame(MessageType::TlsUpgrade, SessionId{4242}, ParticipantId{}, 0, encoded_notice.value()));
+    CHECK(!frame(MessageType::AuthChallenge, SessionId{}, ParticipantId{}, 1, encoded_challenge.value()));
+    CHECK(!frame(MessageType::TlsUpgrade, SessionId{}, ParticipantId{}, 1, encoded_notice.value()));
+
+    // Les nouvelles trames respectent les bornes de charge utile du protocole.
+    CHECK(max_payload_size(MessageType::AuthChallenge) >= encoded_challenge.value().size());
+    CHECK(max_payload_size(MessageType::AuthProof) >= encoded_both.value().size());
+    CHECK(max_payload_size(MessageType::TlsUpgrade) >= encoded_notice.value().size());
+    auto framed_challenge = frame(MessageType::AuthChallenge, SessionId{4242}, ParticipantId{}, 1,
+        encoded_challenge.value());
+    REQUIRE(framed_challenge);
+    auto framed_back = decode_envelope(framed_challenge.value()); REQUIRE(framed_back);
+    CHECK(framed_back.value().type == MessageType::AuthChallenge);
+}
+
 void protocol_deterministic_mutations() {
     std::mt19937 rng(20261113); // tests uniquement, jamais un secret.
     const auto seed = encode_envelope(chat()); REQUIRE(seed);
@@ -343,8 +557,8 @@ void audit_is_opt_in_typed_and_bounded() {
     CHECK_EQ(on.entries().size(), 256U); CHECK_EQ(on.entries().back().timestamp_ms, 500U);
     on.clear(); CHECK(on.entries().empty());
 }
-void managed_browser_isolation_and_allowlist() {
-    ManagedBrowserBackend backend;
+void demo_browser_isolation_and_allowlist() {
+    DemoBrowserBackend backend;
     BrowserPolicy policy;
     policy.allowed_origins.push_back("http://127.0.0.1:8080");
     policy.allowed_origins.push_back("http://localhost:3000");
@@ -365,8 +579,24 @@ void managed_browser_isolation_and_allowlist() {
     CHECK(!policy.is_origin_allowed("javascript:alert(1)"));
     CHECK(!policy.is_origin_allowed("data:text/html,bad"));
     CHECK(!policy.is_origin_allowed("http://malicious-site.com"));
+    CHECK(!policy.is_origin_allowed("http://127.0.0.1:8080.attacker.example/dashboard"));
+    CHECK(!policy.is_origin_allowed("http://127.0.0.1:8080@attacker.example/dashboard"));
+    CHECK(!policy.is_origin_allowed("http://127.0.0.1:8080\\@attacker.example/dashboard"));
+    CHECK(!policy.is_origin_allowed("http://127.0.0.1:8080.evil/dashboard"));
+    CHECK(!policy.is_origin_allowed("http://0x7f000001:8080/dashboard"));
+    CHECK(!policy.is_origin_allowed("http://127.1:8080/dashboard"));
+    CHECK(!policy.is_origin_allowed("http://0177.0.0.1:8080/dashboard"));
+    CHECK(policy.is_origin_allowed("HTTP://127.0.0.1:08080/dashboard"));
     CHECK(policy.is_origin_allowed("http://127.0.0.1:8080/dashboard"));
     CHECK(policy.is_origin_allowed("http://localhost:3000/api"));
+    CHECK(policy.is_origin_allowed("http://LOCALHOST:3000/api"));
+    CHECK(!policy.is_origin_allowed("http://localhost:3001/api"));
+    BrowserPolicy wildcard;
+    wildcard.allowed_origins.push_back("*");
+    CHECK(!wildcard.is_origin_allowed("http://127.0.0.1:8080/"));
+    BrowserPolicy ipv6;
+    ipv6.allowed_origins.push_back("http://[::1]:8080");
+    CHECK(ipv6.is_origin_allowed("http://[0:0:0:0:0:0:0:1]:8080/page"));
 
     // Navigation security
     CHECK(!backend.navigate(c1.value().context, "file:///etc/passwd"));
@@ -570,10 +800,37 @@ void wire_messages_roundtrip_and_guard() {
 
     SessionInfo info; info.session = SessionId{42}; info.session_name = "Session démo"; info.host_name = "poste-hôte";
     info.state = 3; info.max_participants = 5; info.started_ms = 1234;
-    info.peers.push_back(PeerInfo{ParticipantId{2}, "Alice", 0, 999, 12, true});
+    // ADR-016 : le transport RÉEL de la session et de chaque pair est annoncé.
+    info.transport = "TLS 1.3 PSK (pairs authentifiés)";
+    info.peers.push_back(PeerInfo{ParticipantId{2}, "Alice", 0, 999, 12, true,
+        "TLSv1.3 TLS_AES_128_GCM_SHA256 (pair authentifié)"});
     auto info_back = decode_session_info(encode(info)); REQUIRE(info_back);
     CHECK_EQ(info_back.value().peers.size(), 1U); CHECK(info_back.value().peers[0].self);
     CHECK_EQ(info_back.value().peers[0].latency_ms, 12U);
+    CHECK_EQ(info_back.value().transport, info.transport);
+    CHECK_EQ(info_back.value().peers[0].transport, info.peers[0].transport);
+    // Bloc 1.3 vide : encodage court, décodage identique (les pairs 1.2 aussi).
+    SessionInfo plain = info; plain.transport.clear(); plain.peers[0].transport.clear();
+    auto plain_back = decode_session_info(encode(plain)); REQUIRE(plain_back);
+    CHECK(plain_back.value().transport.empty());
+    CHECK(plain_back.value().peers[0].transport.empty());
+    CHECK_EQ(plain_back.value().peers[0].name, std::string("Alice"));
+    CHECK_EQ(plain_back.value().host_participant.value, 0U); // bloc 1.5 absent : 0.
+    // Bloc 1.5 : identifiant public de l'hôte, avec ou sans bloc 1.3.
+    SessionInfo with_host = info; with_host.host_participant = ParticipantId{1};
+    auto host_back = decode_session_info(encode(with_host)); REQUIRE(host_back);
+    CHECK_EQ(host_back.value().host_participant.value, 1U);
+    CHECK_EQ(host_back.value().transport, info.transport);
+    SessionInfo plain_host = plain; plain_host.host_participant = ParticipantId{1};
+    auto plain_host_back = decode_session_info(encode(plain_host)); REQUIRE(plain_host_back);
+    CHECK_EQ(plain_host_back.value().host_participant.value, 1U);
+    // Un hôte déguisé en invité de la liste est une incohérence : refusée.
+    SessionInfo host_as_peer = info; host_as_peer.host_participant = ParticipantId{2};
+    CHECK(!decode_session_info(encode(host_as_peer)));
+    auto host_extra = encode(with_host); host_extra.push_back(0);
+    CHECK(!decode_session_info(host_extra)); // octet surnuméraire après le bloc 1.5.
+    auto host_short = encode(with_host); host_short.pop_back();
+    CHECK(!decode_session_info(host_short)); // bloc 1.5 tronqué.
 
     ServiceList list{{ServiceInfo{1, "Démo HTTP", 43211, "http://192.168.1.10:43211/?plpt=abcd", true}}, "192.168.1.10:40000"};
     auto list_back = decode_service_list(encode(list)); REQUIRE(list_back);
@@ -587,6 +844,22 @@ void wire_messages_roundtrip_and_guard() {
     CHECK_EQ(chat_back.value().body, chat.body); CHECK_EQ(chat_back.value().recipient.value, 3U);
     ChatText self_dm = chat; self_dm.recipient = chat.sender;
     CHECK(!decode_chat(encode(self_dm))); // expéditeur = destinataire privé : refusé.
+
+    // Signalement (protocole 1.5) : aller-retour exact, bornes et gravité vérifiées.
+    FeedbackReport report; report.severity = 2; report.sent_ms = 77;
+    report.description = "Le bouton « Payer » ne répond pas\nétape 2"; report.context = "écran paiement";
+    auto report_back = decode_feedback(encode(report)); REQUIRE(report_back);
+    CHECK_EQ(report_back.value().description, report.description);
+    CHECK_EQ(report_back.value().context, report.context);
+    CHECK_EQ(report_back.value().severity, 2);
+    FeedbackReport bad_severity = report; bad_severity.severity = 9;
+    CHECK(!decode_feedback(encode(bad_severity)));
+    FeedbackReport control_context = report; control_context.context = "route\x1b[31m";
+    CHECK(!decode_feedback(encode(control_context)));
+    FeedbackReport oversized = report; oversized.description.assign(kMaxFeedbackBytes + 1, 'x');
+    CHECK(!decode_feedback(encode(oversized)));
+    auto report_truncated = encode(report); report_truncated.pop_back();
+    CHECK(!decode_feedback(report_truncated));
 
     ByeNotice bye{ErrorCode::PermissionDenied, "accès révoqué par l'hôte"};
     auto bye_back = decode_bye(encode(bye)); REQUIRE(bye_back);
@@ -806,6 +1079,32 @@ void discovery_announcement_codec_is_bounded() {
     CHECK(!encode_announcement(control_char));
 }
 
+void discovery_targets_cover_multicast_broadcast_and_loopback() {
+    using namespace plpt::net;
+    Announcement announcement;
+    announcement.session_id = 1;
+    announcement.session_name = "LAN";
+    announcement.host_name = "hôte";
+    announcement.control_port = 41000;
+    announcement.max_participants = 1;
+    const std::vector<NetworkInterfaceInfo> interfaces{
+        {"Wi-Fi", "192.168.1.20", IpFamily::Ipv4, 0, true, false},
+        {"hors-ligne", "10.0.0.2", IpFamily::Ipv4, 0, false, false},
+        {"boucle", "127.0.0.1", IpFamily::Ipv4, 0, true, true},
+    };
+    const auto targets = announce_targets(interfaces, announcement, Port{kDiscoveryPort}, true);
+    REQUIRE(targets.interfaces.size() == 1U);
+    CHECK_EQ(targets.interfaces[0].text, std::string("192.168.1.20"));
+    bool multicast = false, broadcast = false, loopback = false;
+    for (const auto& [address, port] : targets.extra_targets) {
+        CHECK_EQ(port.value, kDiscoveryPort);
+        multicast = multicast || address.text == kDiscoveryGroup;
+        broadcast = broadcast || address.text == kDiscoveryBroadcast;
+        loopback = loopback || address.is_loopback();
+    }
+    CHECK(multicast); CHECK(broadcast); CHECK(loopback);
+}
+
 
 void capability_is_never_forwarded_upstream() {
     using namespace plpt::net;
@@ -973,70 +1272,61 @@ void resume_secret_is_the_only_proof_of_a_place() {
     }
 }
 
-void secure_channel_confidentiality_and_anti_replay() {
-    using namespace plpt::net;
-    std::vector<std::uint8_t> ikm = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
-    std::vector<std::uint8_t> c_nonce(16, 0xAA);
-    std::vector<std::uint8_t> s_nonce(16, 0x55);
-    auto keys_res = derive_session_keys(ikm, c_nonce, s_nonce);
-    REQUIRE(keys_res);
-
-    SecureChannel client_chan(keys_res.value(), false);
-    SecureChannel server_chan(keys_res.value(), true);
-
-    std::string secret_payload = "Contrat secret d'invitation DevLink 2026";
-    std::vector<std::uint8_t> plain(secret_payload.begin(), secret_payload.end());
-
-    auto sealed = client_chan.seal(plain, 1, 1000);
-    REQUIRE(sealed);
-    CHECK(sealed.value().size() > plain.size());
-
-    // Dechiffrement nominal
-    auto unsealed = server_chan.unseal(sealed.value(), 1050);
-    REQUIRE(unsealed);
-    std::string recovered(unsealed.value().begin(), unsealed.value().end());
-    CHECK_EQ(recovered, secret_payload);
-
-    // Rejet anti-rejeu : rejeu du meme paquet
-    auto replay_attempt = server_chan.unseal(sealed.value(), 1100);
-    CHECK(!replay_attempt);
-
-    // Rejet d'un paquet altere (integrite HMAC)
-    auto sealed2 = client_chan.seal(plain, 1, 2000);
-    REQUIRE(sealed2);
-    auto tampered = sealed2.value();
-    tampered[kSecureHeaderBytes + 2] ^= 0xFF;
-    auto tampered_attempt = server_chan.unseal(tampered, 2010);
-    CHECK(!tampered_attempt);
-
-    // Rejet d'un paquet expire (> max_skew)
-    auto sealed3 = client_chan.seal(plain, 1, 3000);
-    REQUIRE(sealed3);
-    auto expired_attempt = server_chan.unseal(sealed3.value(), 30000);
-    CHECK(!expired_attempt);
-}
-
 void remote_frame_and_input_serialization() {
     using namespace plpt::media;
     VideoFrame frame;
-    frame.header.width = 1280;
-    frame.header.height = 720;
-    frame.header.frame_index = 42;
-    frame.header.timestamp_ms = 1337;
-    frame.header.format = FrameFormat::RawRGBA32;
-    frame.header.flags = 1;
+    frame.header.session = SessionId{0x0102030405060708ULL};
+    frame.header.participant = ParticipantId{9};
+    frame.header.stream_id = 3;
+    frame.header.context = ContextId{11};
+    frame.header.sequence = 42;
+    frame.header.timestamp_ns = 1337;
+    frame.header.width = 2;
+    frame.header.height = 1;
+    frame.header.stride_bytes = 8;
     frame.pixels = {10, 20, 30, 40, 50, 60, 70, 80};
 
     auto enc_frame = serialize_video_frame(frame);
-    auto dec_frame = deserialize_video_frame(enc_frame);
+    REQUIRE(enc_frame);
+    CHECK_EQ(enc_frame.value().size(), kFrameHeaderBytes + frame.pixels.size());
+    CHECK_EQ(enc_frame.value()[0], static_cast<std::uint8_t>('D'));
+    CHECK_EQ(enc_frame.value()[1], static_cast<std::uint8_t>('L'));
+    CHECK_EQ(enc_frame.value()[2], static_cast<std::uint8_t>('V'));
+    CHECK_EQ(enc_frame.value()[3], static_cast<std::uint8_t>('F'));
+    auto dec_frame = deserialize_video_frame(enc_frame.value());
     REQUIRE(dec_frame);
-    CHECK_EQ(dec_frame.value().header.width, 1280);
-    CHECK_EQ(dec_frame.value().header.height, 720);
-    CHECK_EQ(dec_frame.value().header.frame_index, 42U);
-    CHECK_EQ(dec_frame.value().header.timestamp_ms, 1337ULL);
+    CHECK_EQ(dec_frame.value().header.session.value, frame.header.session.value);
+    CHECK_EQ(dec_frame.value().header.participant.value, 9ULL);
+    CHECK_EQ(dec_frame.value().header.stream_id, 3U);
+    CHECK_EQ(dec_frame.value().header.context.value, 11ULL);
+    CHECK_EQ(dec_frame.value().header.width, 2U);
+    CHECK_EQ(dec_frame.value().header.height, 1U);
+    CHECK_EQ(dec_frame.value().header.stride_bytes, 8U);
+    CHECK_EQ(dec_frame.value().header.sequence, 42ULL);
+    CHECK_EQ(dec_frame.value().header.timestamp_ns, 1337ULL);
     CHECK_EQ(dec_frame.value().pixels.size(), 8U);
     CHECK_EQ(dec_frame.value().pixels[0], 10);
     CHECK_EQ(dec_frame.value().pixels[7], 80);
+
+    auto truncated_frame = deserialize_video_frame(std::span<const std::uint8_t>(enc_frame.value()).first(kFrameHeaderBytes - 1));
+    CHECK(!truncated_frame);
+    auto extra_frame_bytes = enc_frame.value();
+    extra_frame_bytes.push_back(0);
+    CHECK(!deserialize_video_frame(extra_frame_bytes));
+    auto wrong_magic = enc_frame.value();
+    wrong_magic[0] = 0;
+    CHECK(!deserialize_video_frame(wrong_magic));
+    auto wrong_stride = enc_frame.value();
+    wrong_stride[67] = 7; // stride field is big-endian at offsets 64..67
+    CHECK(!deserialize_video_frame(wrong_stride));
+    auto unsupported_codec = enc_frame.value();
+    unsupported_codec[8] = 99;
+    CHECK(!deserialize_video_frame(unsupported_codec));
+    auto unsupported_version = enc_frame.value();
+    unsupported_version[5] = 99;
+    auto bad_version = deserialize_video_frame(unsupported_version);
+    CHECK(!bad_version);
+    if (!bad_version) CHECK_EQ(bad_version.error().code, ErrorCode::UnsupportedVersion);
 
     InputEvent ev;
     ev.type = InputEventType::MouseDown;
@@ -1044,30 +1334,138 @@ void remote_frame_and_input_serialization() {
     ev.y_norm = 0.25f;
     ev.button = 1;
     ev.modifiers = 2;
-    ev.wheel_delta = 120;
-    ev.key_code = 65;
-    ev.text[0] = 'A';
-    ev.text[1] = '\0';
 
     auto enc_ev = serialize_input_event(ev);
-    auto dec_ev = deserialize_input_event(enc_ev);
+    REQUIRE(enc_ev);
+    auto dec_ev = deserialize_input_event(enc_ev.value());
     REQUIRE(dec_ev);
     CHECK_EQ(static_cast<int>(dec_ev.value().type), static_cast<int>(InputEventType::MouseDown));
-    CHECK_EQ(dec_ev.value().x_norm, 0.5f);
-    CHECK_EQ(dec_ev.value().y_norm, 0.25f);
+    CHECK(std::abs(dec_ev.value().x_norm - 0.5f) < 0.00002f);
+    CHECK(std::abs(dec_ev.value().y_norm - 0.25f) < 0.00002f);
     CHECK_EQ(dec_ev.value().button, 1);
     CHECK_EQ(dec_ev.value().modifiers, 2);
-    CHECK_EQ(dec_ev.value().wheel_delta, 120);
-    CHECK_EQ(dec_ev.value().key_code, 65U);
-    CHECK_EQ(dec_ev.value().text[0], 'A');
+    CHECK_EQ(dec_ev.value().wheel_delta, 0);
+    CHECK_EQ(dec_ev.value().key_code, 0U);
+    CHECK(dec_ev.value().text.empty());
+
+    InputEvent text;
+    text.type = InputEventType::TextInput;
+    text.text = "Café";
+    auto encoded_text = serialize_input_event(text);
+    REQUIRE(encoded_text);
+    auto decoded_text = deserialize_input_event(encoded_text.value());
+    REQUIRE(decoded_text);
+    CHECK_EQ(decoded_text.value().text, text.text);
+
+    InputEvent invalid = ev;
+    invalid.x_norm = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!serialize_input_event(invalid));
+    invalid = text;
+    invalid.text = std::string("\xC0\xAF", 2); // non-canonical UTF-8
+    CHECK(!serialize_input_event(invalid));
+    auto trailing_input = encoded_text.value();
+    trailing_input.push_back(0);
+    CHECK(!deserialize_input_event(trailing_input));
+    auto reserved_input = enc_ev.value();
+    reserved_input[7] = 1;
+    CHECK(!deserialize_input_event(reserved_input));
+    auto invalid_type = enc_ev.value();
+    invalid_type[5] = 0xff;
+    CHECK(!deserialize_input_event(invalid_type));
+
+    InputEvent focus_lost;
+    focus_lost.type = InputEventType::FocusLost;
+    auto encoded_focus = serialize_input_event(focus_lost);
+    REQUIRE(encoded_focus);
+    CHECK(deserialize_input_event(encoded_focus.value()));
+}
+
+void bounded_frame_queue_enforces_limits_and_lifecycle() {
+    using namespace plpt::media;
+    auto make_frame = [](std::uint64_t sequence, ContextId context = ContextId{7}) {
+        VideoFrame frame;
+        frame.header.context = context;
+        frame.header.stream_id = 2;
+        frame.header.sequence = sequence;
+        frame.header.width = 1;
+        frame.header.height = 1;
+        frame.header.stride_bytes = 4;
+        frame.pixels = {static_cast<std::uint8_t>(sequence), 2, 3, 255};
+        return frame;
+    };
+
+    BoundedFrameQueue queue(3, 8);
+    auto first = queue.push(make_frame(1)); REQUIRE(first);
+    CHECK_EQ(first.value(), FramePushOutcome::Queued);
+    REQUIRE(queue.push(make_frame(2)));
+    auto third = queue.push(make_frame(3)); REQUIRE(third);
+    CHECK_EQ(third.value(), FramePushOutcome::QueuedAfterDroppingOldest);
+    auto snapshot = queue.snapshot();
+    CHECK_EQ(snapshot.queued_frames, 2U);
+    CHECK_EQ(snapshot.queued_bytes, 8U);
+    CHECK_EQ(snapshot.dropped_frames, 1ULL);
+    auto second_frame = queue.try_pop(); REQUIRE(second_frame);
+    CHECK_EQ(second_frame->header.sequence, 2ULL);
+    auto third_frame = queue.try_pop(); REQUIRE(third_frame);
+    CHECK_EQ(third_frame->header.sequence, 3ULL);
+    CHECK(!queue.try_pop());
+    auto replay = queue.push(make_frame(3));
+    CHECK(!replay);
+    if (!replay) CHECK_EQ(replay.error().code, ErrorCode::Replayed);
+    auto wrong_context = queue.push(make_frame(4, ContextId{8}));
+    CHECK(!wrong_context);
+    if (!wrong_context) CHECK_EQ(wrong_context.error().code, ErrorCode::InvalidArgument);
+
+    BoundedFrameQueue too_small(2, 3);
+    auto too_large = too_small.push(make_frame(1));
+    CHECK(!too_large);
+    if (!too_large) CHECK_EQ(too_large.error().code, ErrorCode::TooLarge);
+
+    BoundedFrameQueue closed(2, 8);
+    REQUIRE(closed.push(make_frame(1)));
+    closed.close();
+    closed.close();
+    CHECK(closed.snapshot().closed);
+    auto rejected = closed.push(make_frame(2));
+    CHECK(!rejected);
+    if (!rejected) CHECK_EQ(rejected.error().code, ErrorCode::InvalidState);
+    auto drain = closed.try_pop(); REQUIRE(drain);
+    CHECK_EQ(drain->header.sequence, 1ULL);
 }
 
 void browser_backend_selection_and_lifecycle() {
-    auto backend = plpt::browser::create_browser_backend();
-    REQUIRE(backend);
-
+    // Availability is a runtime fact, never a constant: implemented code AND an
+    // installed runtime. The real browser is exercised by devlink-browser-tests;
+    // here only the fail-closed contract that needs no browser process.
+    CHECK_EQ(plpt::browser::WebView2Backend::is_available(),
+        plpt::browser::kWebView2BackendImplemented && plpt::browser::WebView2Backend::runtime_available());
+    plpt::browser::WebView2Backend real;
     BrowserPolicy policy;
     policy.allowed_origins.push_back("http://127.0.0.1:3000");
+    auto bad_owner = real.create_context(ParticipantId{0}, policy);
+    CHECK(!bad_owner);
+    if (!bad_owner) CHECK(bad_owner.error().code == ErrorCode::InvalidArgument || bad_owner.error().code == ErrorCode::PlatformError);
+    auto no_selection = real.create_context(ParticipantId{7}, BrowserPolicy{});
+    CHECK(!no_selection); // no explicit origin, no browser
+    BrowserPolicy wildcard;
+    wildcard.allowed_origins.push_back("http://*:3000");
+    CHECK(!real.create_context(ParticipantId{7}, wildcard));
+    auto rejected_frame = real.capture_frame(ContextId{1});
+    CHECK(!rejected_frame);
+    auto rejected_input = real.inject_input(ContextId{1}, std::vector<std::uint8_t>{1, 2, 3});
+    CHECK(!rejected_input); // malformed and unknown context
+    CHECK(!real.wait_frame(ContextId{1}, 0, std::chrono::milliseconds(0)));
+    CHECK(real.destroy_context(ContextId{1})); // idempotent on unknown
+    CHECK_EQ(real.active_contexts(), 0U);
+    CHECK_EQ(real.real_engine(), plpt::browser::kWebView2BackendImplemented);
+    plpt::DemoBrowserBackend synthetic_check;
+    CHECK(!synthetic_check.real_engine()); // the demo backend never claims a real engine
+    CHECK(!synthetic_check.wait_frame(ContextId{1}, 0, std::chrono::milliseconds(0)));
+
+    // Le backend géré est utilisé ici comme fixture synthétique de test; il ne
+    // constitue jamais une preuve de capture navigateur réelle.
+    auto backend = std::make_unique<plpt::DemoBrowserBackend>();
+    REQUIRE(backend);
 
     auto ctx_res = backend->create_context(ParticipantId{7}, policy);
     REQUIRE(ctx_res);
@@ -1097,24 +1495,589 @@ void browser_backend_selection_and_lifecycle() {
     CHECK(destroy_res);
 }
 
+// ---- engine/share : policy (modes A/B/C), media records, view mapping ----
+
+static void share_policy_modes_are_enforced_server_side() {
+    using namespace plpt::share;
+    const ParticipantId a{11}, b{12}, c{13};
+    // Mode C: valid, fresh records are still refused; no lease ever exists.
+    {
+        SharePolicy p(ShareMode::ObserveOnly);
+        p.set_shared_context(ContextId{7});
+        REQUIRE(p.add(a, "A"));
+        ContextId target{};
+        CHECK(p.authorize(a, 1, &target) == InputDecision::ObserveOnlyMode);
+        CHECK(!p.request_control(a));
+        CHECK(!p.host_grant(a));
+        CHECK(!p.may_input(a));
+        CHECK_EQ(target.value, 0U);
+    }
+    // Mode B: exclusive lease, FIFO transfer, refused after release/revocation.
+    {
+        SharePolicy p(ShareMode::Collaborative);
+        p.set_shared_context(ContextId{7});
+        REQUIRE(p.add(a, "A"));
+        REQUIRE(p.add(b, "B"));
+        REQUIRE(p.add(c, "C"));
+        ContextId target{};
+        CHECK(p.authorize(a, 1, &target) == InputDecision::NotController); // nobody holds the lease
+        CHECK(p.request_control(a));
+        const auto epoch = p.lease().epoch;
+        CHECK(p.authorize(a, 2, &target) == InputDecision::Accepted);
+        CHECK_EQ(target.value, 7U);
+        CHECK(p.authorize(b, 1, &target) == InputDecision::NotController);
+        CHECK(!p.request_control(b));
+        CHECK(!p.request_control(c));
+        CHECK_EQ(p.lease().waiting.size(), 2U);
+        p.release_control(a);
+        CHECK(p.lease().holder == b);              // FIFO
+        CHECK(p.lease().epoch > epoch);
+        CHECK(p.authorize(a, 3, &target) == InputDecision::NotController); // former controller refused
+        CHECK(p.authorize(b, 2, &target) == InputDecision::Accepted);
+        // Replay of an already consumed sequence, and a non-increasing one.
+        CHECK(p.authorize(b, 2, &target) == InputDecision::Replayed);
+        CHECK(p.authorize(b, 1, &target) == InputDecision::Replayed);
+        // Pause blocks the controller too.
+        p.set_paused(true);
+        CHECK(p.authorize(b, 3, &target) == InputDecision::Paused);
+        p.set_paused(false);
+        // Revoking the holder passes the lease on; the revoked id never comes back.
+        p.remove(b, true);
+        CHECK(p.lease().holder == c);
+        CHECK(p.authorize(b, 10, &target) == InputDecision::Revoked);
+        CHECK(!p.add(b, "B again"));
+        CHECK(!p.host_grant(b));
+        CHECK(p.host_grant(ParticipantId{}));      // host takes control back
+        CHECK(p.authorize(c, 1, &target) == InputDecision::NotController);
+    }
+    // Mode A: each participant drives only its own context; a disconnection
+    // keeps that context for the resume (regression: it used to be zeroed,
+    // orphaning a live browser context and creating a second one).
+    {
+        SharePolicy p(ShareMode::Independent);
+        p.set_shared_context(ContextId{1});
+        REQUIRE(p.add(a, "A"));
+        REQUIRE(p.add(b, "B"));
+        ContextId target{};
+        CHECK(p.authorize(a, 1, &target) == InputDecision::NoContext);
+        p.set_context(a, ContextId{21});
+        p.set_context(b, ContextId{22});
+        CHECK(p.authorize(a, 2, &target) == InputDecision::Accepted);
+        CHECK_EQ(target.value, 21U);
+        CHECK(p.authorize(b, 1, &target) == InputDecision::Accepted);
+        CHECK_EQ(target.value, 22U);
+        CHECK(!p.request_control(a)); // no lease in mode A
+        p.remove(a, false);
+        REQUIRE(p.find(a));
+        CHECK_EQ(p.find(a)->context.value, 21U);
+        REQUIRE(p.add(a, "A resumed"));
+        CHECK_EQ(p.find(a)->context.value, 21U);
+        p.remove(a, true);
+        CHECK(p.find(a) == nullptr);
+    }
+}
+
+static void share_media_records_are_bounded() {
+    using namespace plpt::share;
+    // Hello roundtrip and refusal of any trailing/oversized bytes.
+    auto hello = encode_hello(MediaHello{5, 9});
+    RecordAssembler hello_reader(kMaxHelloRecord);
+    REQUIRE(hello_reader.feed(hello));
+    auto body = hello_reader.next();
+    REQUIRE(body);
+    auto decoded = decode_hello(*body);
+    REQUIRE(decoded);
+    CHECK_EQ(decoded.value().session, 5U);
+    CHECK_EQ(decoded.value().participant, 9U);
+    CHECK(!decode_hello(std::vector<std::uint8_t>{1, 0, 0}));
+    // A length beyond the bound fails BEFORE any allocation and poisons the stream.
+    RecordAssembler bounded(64);
+    const std::uint8_t huge[] = {0x7F, 0xFF, 0xFF, 0xFF, 1};
+    CHECK(!bounded.feed(huge));
+    CHECK(bounded.failed());
+    CHECK(!bounded.feed(hello));
+    // Input record: zero sequence refused both ways, oversized text refused.
+    InputRecord in;
+    in.input_seq = 0;
+    in.event.type = plpt::media::InputEventType::MouseMove;
+    CHECK(!encode_input(in));
+    in.input_seq = 42;
+    in.event.x_norm = 0.25f;
+    in.event.y_norm = 0.75f;
+    auto rec = encode_input(in);
+    REQUIRE(rec);
+    RecordAssembler reader(kMaxControlRecord);
+    REQUIRE(reader.feed(rec.value()));
+    auto in_body = reader.next();
+    REQUIRE(in_body);
+    auto back = decode_input(*in_body);
+    REQUIRE(back);
+    CHECK_EQ(back.value().input_seq, 42U);
+    auto zero = *in_body;
+    for (int i = 1; i <= 8; ++i) zero[static_cast<std::size_t>(i)] = 0;
+    CHECK(!decode_input(zero));
+    // Control: only the two defined actions.
+    auto ctl = encode_control(ControlAction::RequestControl);
+    CHECK(decode_control(std::span<const std::uint8_t>(ctl).subspan(4)));
+    const std::uint8_t bad_ctl[] = {static_cast<std::uint8_t>(RecordKind::Control), 9};
+    CHECK(!decode_control(bad_ctl));
+    // State roundtrip, invalid mode refused.
+    StateRecord st;
+    st.mode = ShareMode::Collaborative;
+    st.you = 3;
+    st.controller = 3;
+    st.lease_epoch = 4;
+    st.you_may_input = true;
+    st.viewport_width = 1280;
+    st.viewport_height = 720;
+    st.note = "ok";
+    auto st_rec = encode_state(st);
+    auto st_back = decode_state(std::span<const std::uint8_t>(st_rec).subspan(4));
+    REQUIRE(st_back);
+    CHECK(st_back.value().you_may_input);
+    CHECK(st_back.value().mode == ShareMode::Collaborative);
+    auto bad_state = std::vector<std::uint8_t>(st_rec.begin() + 4, st_rec.end());
+    bad_state[1] = 9;
+    CHECK(!decode_state(bad_state));
+    // The PSK identity is public and never contains the key.
+    CHECK(media_identity(1, 2) == "devlink-media-s1-p2");
+}
+
+static void share_view_mapping_letterbox_and_text_split() {
+    using namespace plpt::share;
+    // 1280x720 frame in a 1000x1000 panel: full width, centred vertically.
+    const auto r = fit_letterbox(ViewRect{100, 50, 1000, 1000}, 1280, 720);
+    CHECK_EQ(r.width, 1000.0f);
+    CHECK_EQ(r.height, 562.0f);
+    CHECK_EQ(r.x, 100.0f);
+    CHECK_EQ(r.y, 50.0f + 219.0f);
+    // Centre of the picture -> (0.5, 0.5) whatever the panel or DPI.
+    auto centre = to_normalized(r, r.x + r.width / 2, r.y + r.height / 2, false);
+    REQUIRE(centre);
+    CHECK(std::fabs(centre->x - 0.5f) < 1e-4f);
+    CHECK(std::fabs(centre->y - 0.5f) < 1e-4f);
+    // The same logical point at 200 % (all coordinates doubled) maps identically.
+    const auto r2 = fit_letterbox(ViewRect{200, 100, 2000, 2000}, 1280, 720);
+    auto centre2 = to_normalized(r2, r2.x + r2.width / 2, r2.y + r2.height / 2, false);
+    REQUIRE(centre2);
+    CHECK(std::fabs(centre2->x - centre->x) < 1e-3f);
+    // Letterbox bars are not part of the page; a drag is clamped to the edge.
+    CHECK(!to_normalized(r, 500, 60, false));
+    auto clamped = to_normalized(r, 500, 60, true);
+    REQUIRE(clamped);
+    CHECK_EQ(clamped->y, 0.0f);
+    CHECK(fit_letterbox(ViewRect{0, 0, 100, 100}, 0, 720).width == 0.0f);
+    CHECK(!to_normalized(ViewRect{}, 1, 1, true));
+    // UTF-8 split never cuts a code point and drops invalid lead bytes.
+    std::vector<std::string> parts;
+    split_utf8("é✓abc", 4, [&](const char* p, std::size_t n) { parts.emplace_back(p, n); });
+    REQUIRE(parts.size() == 3);
+    CHECK(parts[0] == "é");
+    CHECK(parts[1] == "✓a");
+    CHECK(parts[2] == "bc");
+    parts.clear();
+    split_utf8("Bob écrit ✓ — 32 octets au plus par enregistrement", plpt::media::kMaxInputTextBytes,
+        [&](const char* p, std::size_t n) { parts.emplace_back(p, n); });
+    std::string joined;
+    for (const auto& part : parts) {
+        CHECK(part.size() <= plpt::media::kMaxInputTextBytes);
+        joined += part;
+    }
+    CHECK(joined == "Bob écrit ✓ — 32 octets au plus par enregistrement");
+    parts.clear();
+    const char invalid[] = {'a', static_cast<char>(0xFF), 'b', 0};
+    split_utf8(invalid, 32, [&](const char* p, std::size_t n) { parts.emplace_back(p, n); });
+    std::string kept;
+    for (const auto& part : parts) kept += part;
+    CHECK(kept == "ab");
+}
+
+
+// ---- Codec JPEG portable maison ----
+static std::vector<std::uint8_t> synthetic_rgba(std::uint32_t w, std::uint32_t h, bool checker = true) {
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+    for (std::uint32_t y = 0; y < h; ++y)
+        for (std::uint32_t x = 0; x < w; ++x) {
+            auto* p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+            p[0] = static_cast<std::uint8_t>(x * 255 / (w > 1 ? w - 1 : 1));
+            p[1] = static_cast<std::uint8_t>(y * 255 / (h > 1 ? h - 1 : 1));
+            p[2] = checker ? static_cast<std::uint8_t>(((x / 8 + y / 8) % 2) ? 200 : 60)
+                           : static_cast<std::uint8_t>(128 + 100 * std::sin(double(x + y) / 40.0));
+            p[3] = 255;
+        }
+    return px;
+}
+static double psnr_rgb(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    if (a.size() != b.size() || a.empty()) return 0;
+    double se = 0; std::size_t n = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (i % 4 == 3) continue;
+        const double d = double(a[i]) - double(b[i]); se += d * d; ++n;
+    }
+    const double mse = se / double(n);
+    return mse == 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+}
+static void jpeg_codec_roundtrip_quality() {
+    using namespace plpt::media;
+    const std::pair<std::uint32_t, std::uint32_t> sizes[] = {{64, 48}, {37, 23}, {1, 1}, {17, 9}, {320, 180}};
+    for (auto [w, h] : sizes) {
+        for (auto sub : {ChromaSubsampling::Yuv444, ChromaSubsampling::Yuv420}) {
+            // 4:2:0 jugé sur contenu naturel : le suréchantillonnage interpolé
+            // (comme WIC/libjpeg-turbo) adoucit volontairement les bords chroma.
+            const auto src = synthetic_rgba(w, h, sub == ChromaSubsampling::Yuv444);
+            for (std::uint16_t rst : {std::uint16_t{0}, std::uint16_t{3}}) {
+                JpegEncodeOptions opt; opt.quality = 92; opt.subsampling = sub; opt.restart_interval = rst;
+                auto enc = encode_jpeg(src, w, h, opt);
+                REQUIRE(enc.has_value());
+                const auto dims = jpeg_dimensions(enc.value());
+                REQUIRE(dims.has_value());
+                CHECK_EQ(dims->width, w); CHECK_EQ(dims->height, h);
+                DecodedImage img;
+                auto dec = decode_jpeg(enc.value(), img);
+                REQUIRE(dec.has_value());
+                CHECK_EQ(img.width, w); CHECK_EQ(img.height, h);
+                const double floor_db = (sub == ChromaSubsampling::Yuv444 || w * h > 1000) ? 30.0 : 22.0;
+                CHECK(psnr_rgb(src, img.rgba) > floor_db);
+                CHECK(img.rgba[3] == 255);
+            }
+        }
+        // Damier aux bords chroma brutaux en 4:2:0 : reste lisible (niveau WIC).
+        if (w * h > 1000) {
+            const auto checker = synthetic_rgba(w, h, true);
+            JpegEncodeOptions opt; opt.quality = 92; opt.subsampling = ChromaSubsampling::Yuv420;
+            auto enc = encode_jpeg(checker, w, h, opt);
+            REQUIRE(enc.has_value());
+            DecodedImage img;
+            REQUIRE(decode_jpeg(enc.value(), img).has_value());
+            CHECK(psnr_rgb(checker, img.rgba) > 24.0);
+        }
+    }
+    // Qualité plus basse = fichier plus petit, image toujours lisible.
+    const auto src = synthetic_rgba(320, 180);
+    JpegEncodeOptions lo; lo.quality = 20;
+    JpegEncodeOptions hi; hi.quality = 95;
+    auto a = encode_jpeg(src, 320, 180, lo), b = encode_jpeg(src, 320, 180, hi);
+    REQUIRE(a.has_value()); REQUIRE(b.has_value());
+    CHECK(a.value().size() < b.value().size());
+    // Arguments invalides.
+    CHECK(!encode_jpeg(src, 0, 180));
+    CHECK(!encode_jpeg(src, 321, 180));
+    JpegEncodeOptions bad; bad.quality = 0;
+    CHECK(!encode_jpeg(src, 320, 180, bad));
+}
+static void jpeg_decoder_rejects_hostile_input() {
+    using namespace plpt::media;
+    const auto src = synthetic_rgba(64, 48);
+    auto enc = encode_jpeg(src, 64, 48);
+    REQUIRE(enc.has_value());
+    const auto good = enc.value();
+    DecodedImage img;
+    img.width = 7;
+    // Tronqué à chaque position : jamais de crash, jamais de succès partiel silencieux sur l'en-tête.
+    for (std::size_t cut = 0; cut + 2 < good.size(); cut += 7) {
+        std::vector<std::uint8_t> t(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(cut));
+        auto r = decode_jpeg(t, img);
+        CHECK(!r);
+    }
+    CHECK_EQ(img.width, 7u); // sortie intacte en cas d'échec
+    // Mutations aléatoires : aucune lecture hors bornes (vérifié sous ASan), résultat cohérent.
+    std::mt19937 rng(1234);
+    for (int i = 0; i < 400; ++i) {
+        auto m = good;
+        for (int j = 0; j < 4; ++j) m[rng() % m.size()] = static_cast<std::uint8_t>(rng());
+        DecodedImage o;
+        auto r = decode_jpeg(m, o);
+        if (r) CHECK(o.rgba.size() == static_cast<std::size_t>(o.width) * o.height * 4);
+    }
+    // Progressif : refus explicite.
+    auto prog = good;
+    for (std::size_t i = 0; i + 1 < prog.size(); ++i)
+        if (prog[i] == 0xFF && prog[i + 1] == 0xC0) { prog[i + 1] = 0xC2; break; }
+    auto p = decode_jpeg(prog, img);
+    REQUIRE(!p);
+    CHECK_EQ(p.error().code, ErrorCode::Unsupported);
+    // Dimensions au-delà des bornes : refus AVANT allocation.
+    auto big = decode_jpeg(good, img, JpegDecodeLimits{32, 32});
+    REQUIRE(!big);
+    CHECK_EQ(big.error().code, ErrorCode::TooLarge);
+    CHECK(!decode_jpeg(std::span<const std::uint8_t>{}, img));
+}
+static void jpeg_guest_decoder_matches_portable_codec() {
+    using namespace plpt::media;
+    // Sous Windows : WIC (décodeur indépendant) relit notre encodeur ; ailleurs :
+    // le décodeur invité EST le codec portable. Dans les deux cas l'invité marche.
+    CHECK(JpegDecoder::available());
+    // Image lisse pour le recoupement : sur des bords chroma brutaux, le
+    // suréchantillonnage « lissé » de WIC diffère légitimement du nôtre.
+    const auto smooth = synthetic_rgba(320, 180, false);
+    const auto src = synthetic_rgba(320, 180);
+    JpegDecoder guest;
+    for (auto sub : {ChromaSubsampling::Yuv444, ChromaSubsampling::Yuv420}) {
+        JpegEncodeOptions opt; opt.quality = 90; opt.subsampling = sub;
+        auto e = encode_jpeg(smooth, 320, 180, opt);
+        REQUIRE(e.has_value());
+        DecodedImage a, b;
+        REQUIRE(guest.decode(e.value(), 320, 180, a).has_value());
+        REQUIRE(decode_jpeg(e.value(), b).has_value());
+        const double guest_vs_ours = psnr_rgb(a.rgba, b.rgba), guest_vs_src = psnr_rgb(smooth, a.rgba), ours_vs_src = psnr_rgb(smooth, b.rgba);
+        std::printf("  jpeg %s : invité/maison %.1f dB, invité/source %.1f dB, maison/source %.1f dB\n",
+            sub == ChromaSubsampling::Yuv444 ? "4:4:4" : "4:2:0", guest_vs_ours, guest_vs_src, ours_vs_src);
+        CHECK(guest_vs_src > 30.0);
+        CHECK(ours_vs_src > 30.0);
+        CHECK(guest_vs_ours > (sub == ChromaSubsampling::Yuv444 ? 40.0 : 30.0));
+    }
+    auto enc = encode_jpeg(src, 320, 180);
+    REQUIRE(enc.has_value());
+    DecodedImage a;
+    CHECK(!guest.decode(enc.value(), 321, 180, a));
+}
+static void tcp_engine_keepalive_and_dual_stack() {
+    auto tcp = Socket::create(TransportProtocol::Tcp, IpFamily::Ipv4);
+    REQUIRE(tcp.has_value());
+    CHECK(tcp.value().set_keepalive(true).has_value());
+    CHECK(tcp.value().set_keepalive(false).has_value());
+    KeepAlivePolicy silly; silly.probes = 0;
+    CHECK(!tcp.value().set_keepalive(true, silly));
+    auto udp = Socket::create(TransportProtocol::Udp, IpFamily::Ipv4);
+    REQUIRE(udp.has_value());
+    CHECK(!udp.value().set_keepalive(true));
+
+    auto factory = plpt::net::make_clear_tcp_factory();
+    REQUIRE(factory.has_value());
+    plpt::net::TransportCredentials none;
+    CHECK(!factory.value()->connect("pas-une-ip", 80, none));
+    CHECK(!factory.value()->connect("127.0.0.1", 0, none));
+    CHECK(!factory.value()->listen("999.1.1.1", none));
+    for (const char* host : {"127.0.0.1", "::1"}) {
+        auto endpoint = factory.value()->listen(host, none);
+        if (!endpoint) { CHECK(std::string(host) == "::1"); continue; } // IPv6 absent : toléré
+        const auto port = endpoint.value()->port();
+        CHECK(port != 0);
+        auto client = factory.value()->connect(host, port, none);
+        REQUIRE(client.has_value());
+        auto server = endpoint.value()->accept();
+        REQUIRE(server.has_value());
+        const std::uint8_t ping[] = {'p', 'i', 'n', 'g'};
+        auto sent = client.value()->send(ping);
+        REQUIRE(sent.has_value());
+        std::uint8_t got[8] = {};
+        auto read = server.value()->receive(got);
+        REQUIRE(read.has_value());
+        CHECK_EQ(read.value(), 4u);
+        CHECK(std::equal(ping, ping + 4, got));
+    }
+}
+
+static void chat_hub_channels_permissions_and_bounds() {
+    using namespace plpt::net;
+    ChatHub hub;
+    CHECK(hub.channels().size() >= 5);
+    CHECK(hub.find_channel(kGeneralChannel) != nullptr);
+    CHECK_EQ(hub.find_channel(kGeneralChannel)->name, std::string("général"));
+    CHECK_EQ(normalize_channel_name("#Front End !!").value(), std::string("front-end"));
+    CHECK(!normalize_channel_name("   "));
+    CHECK(!hub.create_channel("général", "", false));
+    CHECK(!hub.remove_channel(kGeneralChannel));
+    const ChatHub::Member host{ParticipantId{1}, "Hôte", true};
+    const ChatHub::Member alice{ParticipantId{2}, "Alice", false};
+    const ChatHub::Member anne_marie{ParticipantId{3}, "Anne-Marie", false};
+    const ChatHub::Member anne{ParticipantId{4}, "Anne", false};
+    const std::vector<ChatHub::Member> roster{host, alice, anne_marie, anne};
+    std::uint32_t annonces = 0;
+    for (const auto& c : hub.channels()) if (c.host_only) annonces = c.id;
+    REQUIRE(annonces != 0);
+    CHECK(!hub.post(alice, {annonces, 0, "spam"}, 1000, roster));
+    CHECK(hub.post(host, {annonces, 0, "officiel"}, 1000, roster));
+    CHECK(!hub.post(alice, {999, 0, "salon fantôme"}, 1000, roster));
+    // Mentions : plus long nom d'abord, e-mail ignoré, @tous réservé à l'hôte.
+    auto m = hub.post(alice, {kGeneralChannel, 0, "@anne-marie et @Anne, écrivez à x@Alice.fr @tous"}, 1000, roster);
+    REQUIRE(m.has_value());
+    CHECK_EQ(m.value().mentions.size(), 2u);
+    CHECK(m.value().mentions[0] == anne_marie.id);
+    CHECK(m.value().mentions[1] == anne.id);
+    CHECK(!m.value().mentions_everyone);
+    auto everyone = hub.post(host, {kGeneralChannel, 0, "@tous réunion"}, 1000, roster);
+    REQUIRE(everyone.has_value());
+    CHECK(everyone.value().mentions_everyone);
+    // Réponse dans un autre salon : refusée.
+    std::uint32_t frontend = 0;
+    for (const auto& c : hub.channels()) if (c.name == "frontend") frontend = c.id;
+    CHECK(!hub.post(alice, {frontend, m.value().id, "mauvais fil"}, 1000, roster));
+    CHECK(hub.post(alice, {kGeneralChannel, m.value().id, "bon fil"}, 1000, roster));
+    // Réactions idempotentes, retrait, bornes.
+    const auto id = m.value().id;
+    CHECK(hub.apply(anne, {ChannelActionKind::ReactAdd, id, "🔥"}, 1000, roster));
+    auto twice = hub.apply(anne, {ChannelActionKind::ReactAdd, id, "🔥"}, 1000, roster);
+    REQUIRE(twice.has_value());
+    CHECK_EQ(twice.value().reactions[0].users.size(), 1u);
+    CHECK(!hub.apply(anne, {ChannelActionKind::ReactAdd, id, "a b"}, 1000, roster));
+    auto removed = hub.apply(anne, {ChannelActionKind::ReactRemove, id, "🔥"}, 1000, roster);
+    REQUIRE(removed.has_value());
+    CHECK(removed.value().reactions.empty());
+    // Édition : auteur seul. Suppression : auteur ou hôte. Épinglage : hôte seul.
+    CHECK(!hub.apply(anne, {ChannelActionKind::Edit, id, "volé"}, 1000, roster));
+    CHECK(hub.apply(alice, {ChannelActionKind::Edit, id, "corrigé"}, 2000, roster).value().edited_ms == 2000);
+    CHECK(!hub.apply(alice, {ChannelActionKind::Pin, id, ""}, 2000, roster));
+    CHECK(hub.apply(host, {ChannelActionKind::Pin, id, ""}, 2000, roster).value().pinned);
+    auto gone = hub.apply(host, {ChannelActionKind::Delete, id, ""}, 2000, roster);
+    REQUIRE(gone.has_value());
+    CHECK(gone.value().deleted); CHECK(gone.value().body.empty()); CHECK(!gone.value().pinned);
+    CHECK(!hub.apply(anne, {ChannelActionKind::ReactAdd, id, "👍"}, 2000, roster));
+    // Anti-spam : 8 messages par fenêtre de 5 s pour un invité, l'hôte exempté.
+    int accepted = 0;
+    for (int i = 0; i < 20; ++i) accepted += hub.post(anne, {frontend, 0, "msg"}, 10000, roster) ? 1 : 0;
+    CHECK_EQ(accepted, 8);
+    CHECK(hub.post(anne, {frontend, 0, "plus tard"}, 15001, roster));
+    for (int i = 0; i < 20; ++i) CHECK(hub.post(host, {frontend, 0, "hôte"}, 10000, roster));
+    // Historique borné par salon.
+    for (int i = 0; i < 400; ++i) (void)hub.post(host, {kGeneralChannel, 0, "x"}, 20000, roster);
+    CHECK_EQ(hub.history(kGeneralChannel, 1000).size(), kMaxChannelHistory);
+    // Saisie : une notification par 2 s.
+    CHECK(hub.typing_allowed(alice.id, 50000));
+    CHECK(!hub.typing_allowed(alice.id, 51000));
+    CHECK(hub.typing_allowed(alice.id, 52001));
+    std::vector<TypingEntry> typing;
+    note_typing(typing, {frontend, alice.id, "Alice"}, 100);
+    note_typing(typing, {frontend, alice.id, "Alice"}, 200);
+    CHECK_EQ(typing.size(), 1u);
+    CHECK(!prune_typing(typing, 200 + kTypingDisplayMs - 1));
+    CHECK(prune_typing(typing, 200 + kTypingDisplayMs));
+    // Salons : plafond.
+    ChatHub small(false);
+    for (std::size_t i = 1; i < kMaxChannels; ++i) CHECK(small.create_channel("s" + std::to_string(i), "", false));
+    CHECK(!small.create_channel("de-trop", "", false));
+}
+
+static void chat_hub_wire_roundtrip_and_guards() {
+    using namespace plpt::net;
+    ChannelMessage m;
+    m.id = 42; m.channel = 3; m.sender = ParticipantId{7}; m.sender_name = "Zoé"; m.body = "Salut @Bob\nligne 2";
+    m.sent_ms = 123; m.reply_to = 41; m.edited_ms = 200; m.pinned = true; m.mentions = {ParticipantId{8}};
+    m.reactions = {ChannelReaction{"🎉", {ParticipantId{8}, ParticipantId{9}}}};
+    auto back = decode_channel_message(encode(m));
+    REQUIRE(back.has_value());
+    CHECK_EQ(back.value().body, m.body); CHECK_EQ(back.value().reply_to, 41u); CHECK(back.value().pinned);
+    CHECK_EQ(back.value().reactions[0].users.size(), 2u); CHECK(back.value().mentions[0] == ParticipantId{8});
+    auto bytes = encode(m);
+    bytes.push_back(0);
+    CHECK(!decode_channel_message(bytes));        // octet surnuméraire
+    bytes.pop_back(); bytes.pop_back();
+    CHECK(!decode_channel_message(bytes));        // tronqué
+    ChannelMessage deleted = m; deleted.deleted = true;
+    CHECK(!decode_channel_message(encode(deleted))); // supprimé mais corps présent
+    ChannelList list{{ChannelInfo{1, "général", "Discussion", ChannelKind::Text, false}}};
+    auto l = decode_channel_list(encode(list));
+    REQUIRE(l.has_value()); CHECK_EQ(l.value().channels[0].name, std::string("général"));
+    auto p = decode_channel_post(encode(ChannelPost{2, 5, "ok"}));
+    REQUIRE(p.has_value()); CHECK_EQ(p.value().reply_to, 5u);
+    CHECK(!decode_channel_post(encode(ChannelPost{0, 0, "salon nul"})));
+    auto a = decode_channel_action(encode(ChannelAction{ChannelActionKind::Pin, 9, ""}));
+    REQUIRE(a.has_value()); CHECK(a.value().kind == ChannelActionKind::Pin);
+    auto bad_action = encode(ChannelAction{ChannelActionKind::Pin, 9, ""}); bad_action[0] = 77;
+    CHECK(!decode_channel_action(bad_action));
+    auto t = decode_typing(encode(TypingNotice{4, ParticipantId{2}, "Alice"}));
+    REQUIRE(t.has_value()); CHECK_EQ(t.value().channel, 4u);
+    std::mt19937 rng(77);
+    const auto good = encode(m);
+    for (int i = 0; i < 500; ++i) {
+        auto mutated = good;
+        mutated[rng() % mutated.size()] = static_cast<std::uint8_t>(rng());
+        (void)decode_channel_message(mutated); // jamais de crash ni de lecture hors bornes (ASan)
+    }
+}
+
+static void chat_hub_history_persists_and_rejects_corruption() {
+    using namespace plpt::net;
+    namespace fs = std::filesystem;
+    ChatHub hub;
+    const ChatHub::Member host{ParticipantId{1}, "Hôte", true};
+    const ChatHub::Member zoe{ParticipantId{2}, "Zoé", false};
+    const std::vector<ChatHub::Member> roster{host, zoe};
+    CHECK(!hub.dirty());
+    auto created = hub.create_channel("Infra", "Serveurs", false);
+    REQUIRE(created.has_value());
+    auto first = hub.post(zoe, {kGeneralChannel, 0, "Bonjour @Hôte"}, 1000, roster);
+    REQUIRE(first.has_value());
+    auto second = hub.post(host, {created.value().id, 0, "```\nmake\n```"}, 1001, roster);
+    REQUIRE(second.has_value());
+    REQUIRE(hub.apply(zoe, {ChannelActionKind::ReactAdd, second.value().id, "👍"}, 1002, roster).has_value());
+    CHECK(hub.dirty());
+    const auto bytes = hub.serialize();
+
+    ChatHub restored(false);
+    REQUIRE(restored.restore(bytes).has_value());
+    CHECK(!restored.dirty());
+    CHECK_EQ(restored.channels().size(), hub.channels().size());
+    CHECK_EQ(restored.message_count(), 2u);
+    CHECK(restored.find_message(second.value().id) != nullptr);
+    CHECK_EQ(restored.find_message(second.value().id)->reactions.size(), 1u);
+    // Les identifiants continuent après la restauration : jamais de collision.
+    auto next = restored.post(zoe, {kGeneralChannel, first.value().id, "suite"}, 2000, roster);
+    REQUIRE(next.has_value());
+    CHECK(next.value().id > second.value().id);
+    auto again = restored.create_channel("autre", "", false);
+    REQUIRE(again.has_value());
+    CHECK(again.value().id > created.value().id);
+
+    // Fichier corrompu : refus, et l'état courant reste intact.
+    const auto before = restored.message_count();
+    auto bad = bytes; bad[0] = 'X';
+    CHECK(!restored.restore(bad));
+    auto truncated = bytes; truncated.resize(bytes.size() / 2);
+    CHECK(!restored.restore(truncated));
+    auto version = bytes; version[7] = 9;
+    auto v = restored.restore(version);
+    REQUIRE(!v);
+    CHECK_EQ(v.error().code, ErrorCode::UnsupportedVersion);
+    CHECK_EQ(restored.message_count(), before);
+    std::mt19937 rng(99);
+    for (int i = 0; i < 300; ++i) {
+        auto m = bytes;
+        m[rng() % m.size()] = static_cast<std::uint8_t>(rng());
+        ChatHub scratch(false);
+        (void)scratch.restore(m); // jamais de crash (bornes vérifiées comme sur le fil)
+    }
+
+    // Fichier : écriture atomique, relecture, effacement. Chemin accentué.
+    const fs::path dir = fs::temp_directory_path() / ("ldevlink237-test-" + std::to_string(rng()));
+    const std::string path = (dir / "historique-é.ldh").string();
+    REQUIRE(save_history_file(path, hub).has_value());
+    ChatHub from_disk(false);
+    REQUIRE(load_history_file(path, from_disk).has_value());
+    CHECK_EQ(from_disk.message_count(), 2u);
+    CHECK(erase_history_file(path).has_value());
+    auto missing = load_history_file(path, from_disk);
+    REQUIRE(!missing);
+    CHECK_EQ(missing.error().code, ErrorCode::NotFound);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 int main() {
     CASE(result_invariants); CASE(exact_classifier_and_ancestry); CASE(cycles_missing_and_reused_pid);
     CASE(registry_grouping_and_no_auto_share); CASE(registry_churn_and_incomplete); CASE(unknown_owner_cannot_retain_selection);
     CASE(state_expiry_and_cleanup); CASE(closing_revokes_without_waiting_for_expiry); CASE(roles_contexts_control_and_revocation);
-    CASE(five_model_guests_and_capacity); CASE(messages_dm_privacy_and_read_receipts); CASE(messages_quotas_and_feedback_redaction);
-    CASE(text_validation); CASE(protocol_golden_and_bounds); CASE(protocol_deterministic_mutations); CASE(estimates_are_bounded);
-    CASE(audit_is_opt_in_typed_and_bounded); CASE(managed_browser_isolation_and_allowlist); CASE(unavailable_backends_fail_closed);
+    CASE(model_guest_capacity_is_configured_and_bounded); CASE(messages_dm_privacy_and_read_receipts); CASE(messages_quotas_and_feedback_redaction);
+    CASE(text_validation); CASE(protocol_golden_and_bounds);
+    CASE(hmac_sha256_matches_rfc4231); CASE(challenge_response_codec_and_derivation); CASE(protocol_deterministic_mutations); CASE(estimates_are_bounded);
+    CASE(audit_is_opt_in_typed_and_bounded); CASE(demo_browser_isolation_and_allowlist); CASE(unavailable_backends_fail_closed);
     CASE(observation_brackets_process_identity); CASE(observation_keeps_first_snapshot_warning);
     CASE(partial_registry_history_is_bounded); CASE(partial_process_inventory_invalidates_selection);
     CASE(registry_capacity_failure_invalidates_selection); CASE(worker_publishes_immutable_snapshots);
     CASE(worker_invalidates_selection_on_partial_or_error); CASE(worker_command_queue_is_bounded);
     CASE(wire_messages_roundtrip_and_guard); CASE(secrets_digests_and_formats_are_exact);
     CASE(proxy_handshake_is_bounded_and_exact); CASE(discovery_announcement_codec_is_bounded);
+    CASE(discovery_targets_cover_multicast_broadcast_and_loopback);
     CASE(capability_is_never_forwarded_upstream); CASE(bind_resolution_never_defaults_to_any);
     CASE(resume_secret_is_the_only_proof_of_a_place);
-    CASE(secure_channel_confidentiality_and_anti_replay);
-    CASE(remote_frame_and_input_serialization);
+    CASE(remote_frame_and_input_serialization); CASE(bounded_frame_queue_enforces_limits_and_lifecycle);
     CASE(browser_backend_selection_and_lifecycle);
+    CASE(share_policy_modes_are_enforced_server_side); CASE(share_media_records_are_bounded);
+    CASE(share_view_mapping_letterbox_and_text_split);
+    CASE(jpeg_codec_roundtrip_quality); CASE(jpeg_decoder_rejects_hostile_input);
+    CASE(jpeg_guest_decoder_matches_portable_codec); CASE(tcp_engine_keepalive_and_dual_stack);
+    CASE(chat_hub_channels_permissions_and_bounds); CASE(chat_hub_wire_roundtrip_and_guards);
+    CASE(chat_hub_history_persists_and_rejects_corruption);
     return plpt_test::finish("unit");
 }
 
