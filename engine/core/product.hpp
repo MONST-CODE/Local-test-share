@@ -1,5 +1,5 @@
 #pragma once
-// DevLink — engine/core/product.hpp — identité publique du produit, SOURCE UNIQUE.
+// LDEVLINK237 (ex-DevLink) — engine/core/product.hpp — identité publique du produit, SOURCE UNIQUE.
 //
 // Règle du mandat §16 : la version ne doit diverger nulle part. `--version`, les
 // titres de fenêtres, les messages CLI publics, le manifeste Windows (quadruplet),
@@ -16,9 +16,9 @@
 
 namespace devlink {
 
-inline constexpr std::string_view kProductName = "DevLink";
+inline constexpr std::string_view kProductName = "LDEVLINK237";
 inline constexpr std::string_view kProductVersion = "0.2.0-preview";
-inline constexpr std::string_view kProductTagline = "Partage et test applicatif local";
+inline constexpr std::string_view kProductTagline = "Partage, test et messagerie d'équipe en LAN";
 
 // Quadruplet Windows dérivé de kProductVersion (majeur.mineur.correctif.0).
 // Il n'est PAS écrit ici : les scripts de build le calculent depuis

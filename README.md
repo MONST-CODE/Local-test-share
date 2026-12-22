@@ -1,4 +1,6 @@
-# DevLink — poste desktop local (préversion de développement)
+# LDEVLINK237 — poste desktop local (préversion de développement)
+
+> Anciennement **DevLink**. Les exécutables gardent leur nom `devlink-*` pour la compatibilité.
 
 **C++20 · SDL3 · Dear ImGui · Windows x64 / Linux x64 selon toolchain disponible**
 
@@ -63,8 +65,8 @@ ne sont pas à confondre avec les fonctions qualifiées dans l'état actuel.
   commandes `devlink-desktop --host` / `--join`) se trouve dans
   `docs/reports/REAL_LAN_QUALIFICATION.md`. Les tests en boucle locale ne prouvent
   pas la connectivité physique.
-- **Invité Linux :** non disponible (décodeur JPEG portable à intégrer). Hôte et
-  invité : Windows 10/11 x64.
+- **Invité Linux :** le décodeur JPEG portable maison est intégré (codec
+  `engine/media/jpeg_codec`) ; l'interface invité Linux reste à qualifier.
 
 ## Construire et tester
 

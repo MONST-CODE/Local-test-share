@@ -1,6 +1,6 @@
 #pragma once
-// DevLink — app/desktop_ui/design_system/tokens.hpp
-// Design Tokens officiels DevLink conformes au mandat d'exécution Trajectoire 1 (§5).
+// LDEVLINK237 — app/desktop_ui/design_system/tokens.hpp
+// Design Tokens officiels LDEVLINK237 conformes au mandat d'exécution Trajectoire 1 (§5).
 #include <imgui.h>
 #include <cstdint>
 

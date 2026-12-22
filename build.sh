@@ -72,7 +72,7 @@ banner() {
     else
         printf '  %s%sD E V L I N K%s\n' "$C_B3" "$C_BOLD" "$C0" >&3
     fi
-    printf '\n  %s%sDevLink %s%s  %s%s%s  %sbuild Linux x64%s  %s%s%s  %sclang++%s\n' "$C_CREAM" "$C_BOLD" "${PRODUCT_VERSION:-?}" "$C0" \
+    printf '\n  %s%sLDEVLINK237 %s%s  %s%s%s  %sbuild Linux x64%s  %s%s%s  %sclang++%s\n' "$C_CREAM" "$C_BOLD" "${PRODUCT_VERSION:-?}" "$C0" \
         "$C_DIM" "$G_DOT" "$C0" "$C_MUTED" "$C0" "$C_DIM" "$G_DOT" "$C0" "$C_MUTED" "$C0" >&3
     if [[ $ACTION != help ]]; then
         printf '  %sOpération%s  %s%s%s   %s%s%s   %sJournal%s  %s%s%s\n' "$C_MUTED" "$C0" "$C_CREAM" "$OP_TEXT" "$C0" \
@@ -354,10 +354,11 @@ MODEL_SOURCES=(engine/session/session.cpp engine/messaging/messaging.cpp
 # contrôle, donc il suit le régime des autres sources réseau.
 NET_SOURCES=(engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server.cpp
     engine/net/guest_client.cpp engine/net/proxy.cpp
-    engine/net/transport.cpp engine/net/transport_tls.cpp)
+    engine/net/transport.cpp engine/net/transport_tls.cpp engine/net/chat_hub.cpp)
 # Moteur navigateur reel : la fabrique selectionne WebView2 quand il existe et
 # gere le repli. Lie au poste de commande et aux tests, jamais au moniteur CLI.
-BROWSER_SOURCES=(engine/browser/webview2_backend.cpp)
+BROWSER_SOURCES=(engine/browser/webview2_backend.cpp
+    engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp)
 # Design system DevLink : themes.cpp porte les palettes DevDark/DevLight et
 # l'application du style ImGui. Sans cette unite, ThemeManager ne se lie pas.
 UI_SOURCES=(app/desktop_ui/design_system/themes.cpp
@@ -369,6 +370,7 @@ HEADERS=(
     engine/browser/browser.hpp
     engine/browser/remote_frame.hpp
     engine/media/frame_queue.hpp
+    engine/media/jpeg_codec.hpp
     engine/browser/url_origin.hpp
     engine/browser/webview2_backend.hpp
     engine/core/clock.hpp
@@ -386,6 +388,7 @@ HEADERS=(
     engine/discovery/terminal_classifier.hpp
     engine/messaging/messaging.hpp
     engine/net/chat.hpp
+    engine/net/chat_hub.hpp
     engine/net/discovery.hpp
     engine/net/guest_client.hpp
     engine/net/host_server.hpp
@@ -648,7 +651,7 @@ build_project() {
     say "Compilation started: $MODE, clean deterministic objects (no cache)"
     COMMON_OBJECTS=(); MODEL_OBJECTS=(); NET_OBJECTS=(); GUI_OBJECTS=()
     BROWSER_OBJECTS=(); UI_OBJECTS=()
-    step 'Compilation du moteur DevLink'
+    step 'Compilation du moteur LDEVLINK237'
     UNIT_TOTAL=${#CORE_SOURCES[@]}
     if (( ! CORE_ONLY )) || (( tests )); then
         UNIT_TOTAL=$(( UNIT_TOTAL + ${#MODEL_SOURCES[@]} + ${#NET_SOURCES[@]} + ${#BROWSER_SOURCES[@]} ))

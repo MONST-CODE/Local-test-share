@@ -1,4 +1,4 @@
-// DevLink — app/desktop_ui/design_system/themes.cpp
+// LDEVLINK237 — app/desktop_ui/design_system/themes.cpp
 // Implémentation des thèmes officiel Dev Theme (sombre) et Light Theme (clair).
 #include "themes.hpp"
 #include <algorithm>
@@ -134,7 +134,7 @@ void ThemeManager::apply_to_imgui(float dpi_scale) {
     style.ButtonTextAlign   = ImVec2(0.5f, 0.5f);
     style.SelectableTextAlign = ImVec2(0.0f, 0.5f);
 
-    // 3. Application des tokens de couleur officiels DevLink
+    // 3. Application des tokens de couleur officiels LDEVLINK237
     const auto& c = current_tokens_;
     auto* colors = style.Colors;
 

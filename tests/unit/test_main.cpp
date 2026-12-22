@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <random>
@@ -28,6 +29,11 @@
 #include "engine/share/media_wire.hpp"
 #include "engine/share/share_policy.hpp"
 #include "engine/share/view_mapping.hpp"
+#include "engine/media/jpeg_codec.hpp"
+#include "engine/media/jpeg_decoder.hpp"
+#include "engine/net/transport.hpp"
+#include "engine/net/chat_hub.hpp"
+#include "engine/platform/socket.hpp"
 
 using namespace plpt;
 using namespace plpt::model;
@@ -317,7 +323,7 @@ void protocol_golden_and_bounds() {
     // 1.3 : upgrade TLS (ADR-016) ; 1.4 : offre média (ADR-018) ; 1.5 : signalements.
     // La révision suivante, qui n'existe pas encore, doit être refusée.
     for (std::uint16_t minor = 0; minor <= kProtocolMinor; ++minor) CHECK(negotiate_version(1, minor));
-    CHECK_EQ(kProtocolMinor, 5);
+    CHECK_EQ(kProtocolMinor, 6);
     CHECK(!negotiate_version(1, static_cast<std::uint16_t>(kProtocolMinor + 1)));
     CHECK(!negotiate_version(2, 0)); CHECK(!negotiate_version(0, 1));
     e.payload.resize(8193); CHECK(!encode_envelope(e));
@@ -1686,6 +1692,367 @@ static void share_view_mapping_letterbox_and_text_split() {
     CHECK(kept == "ab");
 }
 
+
+// ---- Codec JPEG portable maison ----
+static std::vector<std::uint8_t> synthetic_rgba(std::uint32_t w, std::uint32_t h, bool checker = true) {
+    std::vector<std::uint8_t> px(static_cast<std::size_t>(w) * h * 4);
+    for (std::uint32_t y = 0; y < h; ++y)
+        for (std::uint32_t x = 0; x < w; ++x) {
+            auto* p = px.data() + (static_cast<std::size_t>(y) * w + x) * 4;
+            p[0] = static_cast<std::uint8_t>(x * 255 / (w > 1 ? w - 1 : 1));
+            p[1] = static_cast<std::uint8_t>(y * 255 / (h > 1 ? h - 1 : 1));
+            p[2] = checker ? static_cast<std::uint8_t>(((x / 8 + y / 8) % 2) ? 200 : 60)
+                           : static_cast<std::uint8_t>(128 + 100 * std::sin(double(x + y) / 40.0));
+            p[3] = 255;
+        }
+    return px;
+}
+static double psnr_rgb(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b) {
+    if (a.size() != b.size() || a.empty()) return 0;
+    double se = 0; std::size_t n = 0;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (i % 4 == 3) continue;
+        const double d = double(a[i]) - double(b[i]); se += d * d; ++n;
+    }
+    const double mse = se / double(n);
+    return mse == 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+}
+static void jpeg_codec_roundtrip_quality() {
+    using namespace plpt::media;
+    const std::pair<std::uint32_t, std::uint32_t> sizes[] = {{64, 48}, {37, 23}, {1, 1}, {17, 9}, {320, 180}};
+    for (auto [w, h] : sizes) {
+        for (auto sub : {ChromaSubsampling::Yuv444, ChromaSubsampling::Yuv420}) {
+            // 4:2:0 jugé sur contenu naturel : le suréchantillonnage interpolé
+            // (comme WIC/libjpeg-turbo) adoucit volontairement les bords chroma.
+            const auto src = synthetic_rgba(w, h, sub == ChromaSubsampling::Yuv444);
+            for (std::uint16_t rst : {std::uint16_t{0}, std::uint16_t{3}}) {
+                JpegEncodeOptions opt; opt.quality = 92; opt.subsampling = sub; opt.restart_interval = rst;
+                auto enc = encode_jpeg(src, w, h, opt);
+                REQUIRE(enc.has_value());
+                const auto dims = jpeg_dimensions(enc.value());
+                REQUIRE(dims.has_value());
+                CHECK_EQ(dims->width, w); CHECK_EQ(dims->height, h);
+                DecodedImage img;
+                auto dec = decode_jpeg(enc.value(), img);
+                REQUIRE(dec.has_value());
+                CHECK_EQ(img.width, w); CHECK_EQ(img.height, h);
+                const double floor_db = (sub == ChromaSubsampling::Yuv444 || w * h > 1000) ? 30.0 : 22.0;
+                CHECK(psnr_rgb(src, img.rgba) > floor_db);
+                CHECK(img.rgba[3] == 255);
+            }
+        }
+        // Damier aux bords chroma brutaux en 4:2:0 : reste lisible (niveau WIC).
+        if (w * h > 1000) {
+            const auto checker = synthetic_rgba(w, h, true);
+            JpegEncodeOptions opt; opt.quality = 92; opt.subsampling = ChromaSubsampling::Yuv420;
+            auto enc = encode_jpeg(checker, w, h, opt);
+            REQUIRE(enc.has_value());
+            DecodedImage img;
+            REQUIRE(decode_jpeg(enc.value(), img).has_value());
+            CHECK(psnr_rgb(checker, img.rgba) > 24.0);
+        }
+    }
+    // Qualité plus basse = fichier plus petit, image toujours lisible.
+    const auto src = synthetic_rgba(320, 180);
+    JpegEncodeOptions lo; lo.quality = 20;
+    JpegEncodeOptions hi; hi.quality = 95;
+    auto a = encode_jpeg(src, 320, 180, lo), b = encode_jpeg(src, 320, 180, hi);
+    REQUIRE(a.has_value()); REQUIRE(b.has_value());
+    CHECK(a.value().size() < b.value().size());
+    // Arguments invalides.
+    CHECK(!encode_jpeg(src, 0, 180));
+    CHECK(!encode_jpeg(src, 321, 180));
+    JpegEncodeOptions bad; bad.quality = 0;
+    CHECK(!encode_jpeg(src, 320, 180, bad));
+}
+static void jpeg_decoder_rejects_hostile_input() {
+    using namespace plpt::media;
+    const auto src = synthetic_rgba(64, 48);
+    auto enc = encode_jpeg(src, 64, 48);
+    REQUIRE(enc.has_value());
+    const auto good = enc.value();
+    DecodedImage img;
+    img.width = 7;
+    // Tronqué à chaque position : jamais de crash, jamais de succès partiel silencieux sur l'en-tête.
+    for (std::size_t cut = 0; cut + 2 < good.size(); cut += 7) {
+        std::vector<std::uint8_t> t(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(cut));
+        auto r = decode_jpeg(t, img);
+        CHECK(!r);
+    }
+    CHECK_EQ(img.width, 7u); // sortie intacte en cas d'échec
+    // Mutations aléatoires : aucune lecture hors bornes (vérifié sous ASan), résultat cohérent.
+    std::mt19937 rng(1234);
+    for (int i = 0; i < 400; ++i) {
+        auto m = good;
+        for (int j = 0; j < 4; ++j) m[rng() % m.size()] = static_cast<std::uint8_t>(rng());
+        DecodedImage o;
+        auto r = decode_jpeg(m, o);
+        if (r) CHECK(o.rgba.size() == static_cast<std::size_t>(o.width) * o.height * 4);
+    }
+    // Progressif : refus explicite.
+    auto prog = good;
+    for (std::size_t i = 0; i + 1 < prog.size(); ++i)
+        if (prog[i] == 0xFF && prog[i + 1] == 0xC0) { prog[i + 1] = 0xC2; break; }
+    auto p = decode_jpeg(prog, img);
+    REQUIRE(!p);
+    CHECK_EQ(p.error().code, ErrorCode::Unsupported);
+    // Dimensions au-delà des bornes : refus AVANT allocation.
+    auto big = decode_jpeg(good, img, JpegDecodeLimits{32, 32});
+    REQUIRE(!big);
+    CHECK_EQ(big.error().code, ErrorCode::TooLarge);
+    CHECK(!decode_jpeg(std::span<const std::uint8_t>{}, img));
+}
+static void jpeg_guest_decoder_matches_portable_codec() {
+    using namespace plpt::media;
+    // Sous Windows : WIC (décodeur indépendant) relit notre encodeur ; ailleurs :
+    // le décodeur invité EST le codec portable. Dans les deux cas l'invité marche.
+    CHECK(JpegDecoder::available());
+    // Image lisse pour le recoupement : sur des bords chroma brutaux, le
+    // suréchantillonnage « lissé » de WIC diffère légitimement du nôtre.
+    const auto smooth = synthetic_rgba(320, 180, false);
+    const auto src = synthetic_rgba(320, 180);
+    JpegDecoder guest;
+    for (auto sub : {ChromaSubsampling::Yuv444, ChromaSubsampling::Yuv420}) {
+        JpegEncodeOptions opt; opt.quality = 90; opt.subsampling = sub;
+        auto e = encode_jpeg(smooth, 320, 180, opt);
+        REQUIRE(e.has_value());
+        DecodedImage a, b;
+        REQUIRE(guest.decode(e.value(), 320, 180, a).has_value());
+        REQUIRE(decode_jpeg(e.value(), b).has_value());
+        const double guest_vs_ours = psnr_rgb(a.rgba, b.rgba), guest_vs_src = psnr_rgb(smooth, a.rgba), ours_vs_src = psnr_rgb(smooth, b.rgba);
+        std::printf("  jpeg %s : invité/maison %.1f dB, invité/source %.1f dB, maison/source %.1f dB\n",
+            sub == ChromaSubsampling::Yuv444 ? "4:4:4" : "4:2:0", guest_vs_ours, guest_vs_src, ours_vs_src);
+        CHECK(guest_vs_src > 30.0);
+        CHECK(ours_vs_src > 30.0);
+        CHECK(guest_vs_ours > (sub == ChromaSubsampling::Yuv444 ? 40.0 : 30.0));
+    }
+    auto enc = encode_jpeg(src, 320, 180);
+    REQUIRE(enc.has_value());
+    DecodedImage a;
+    CHECK(!guest.decode(enc.value(), 321, 180, a));
+}
+static void tcp_engine_keepalive_and_dual_stack() {
+    auto tcp = Socket::create(TransportProtocol::Tcp, IpFamily::Ipv4);
+    REQUIRE(tcp.has_value());
+    CHECK(tcp.value().set_keepalive(true).has_value());
+    CHECK(tcp.value().set_keepalive(false).has_value());
+    KeepAlivePolicy silly; silly.probes = 0;
+    CHECK(!tcp.value().set_keepalive(true, silly));
+    auto udp = Socket::create(TransportProtocol::Udp, IpFamily::Ipv4);
+    REQUIRE(udp.has_value());
+    CHECK(!udp.value().set_keepalive(true));
+
+    auto factory = plpt::net::make_clear_tcp_factory();
+    REQUIRE(factory.has_value());
+    plpt::net::TransportCredentials none;
+    CHECK(!factory.value()->connect("pas-une-ip", 80, none));
+    CHECK(!factory.value()->connect("127.0.0.1", 0, none));
+    CHECK(!factory.value()->listen("999.1.1.1", none));
+    for (const char* host : {"127.0.0.1", "::1"}) {
+        auto endpoint = factory.value()->listen(host, none);
+        if (!endpoint) { CHECK(std::string(host) == "::1"); continue; } // IPv6 absent : toléré
+        const auto port = endpoint.value()->port();
+        CHECK(port != 0);
+        auto client = factory.value()->connect(host, port, none);
+        REQUIRE(client.has_value());
+        auto server = endpoint.value()->accept();
+        REQUIRE(server.has_value());
+        const std::uint8_t ping[] = {'p', 'i', 'n', 'g'};
+        auto sent = client.value()->send(ping);
+        REQUIRE(sent.has_value());
+        std::uint8_t got[8] = {};
+        auto read = server.value()->receive(got);
+        REQUIRE(read.has_value());
+        CHECK_EQ(read.value(), 4u);
+        CHECK(std::equal(ping, ping + 4, got));
+    }
+}
+
+static void chat_hub_channels_permissions_and_bounds() {
+    using namespace plpt::net;
+    ChatHub hub;
+    CHECK(hub.channels().size() >= 5);
+    CHECK(hub.find_channel(kGeneralChannel) != nullptr);
+    CHECK_EQ(hub.find_channel(kGeneralChannel)->name, std::string("général"));
+    CHECK_EQ(normalize_channel_name("#Front End !!").value(), std::string("front-end"));
+    CHECK(!normalize_channel_name("   "));
+    CHECK(!hub.create_channel("général", "", false));
+    CHECK(!hub.remove_channel(kGeneralChannel));
+    const ChatHub::Member host{ParticipantId{1}, "Hôte", true};
+    const ChatHub::Member alice{ParticipantId{2}, "Alice", false};
+    const ChatHub::Member anne_marie{ParticipantId{3}, "Anne-Marie", false};
+    const ChatHub::Member anne{ParticipantId{4}, "Anne", false};
+    const std::vector<ChatHub::Member> roster{host, alice, anne_marie, anne};
+    std::uint32_t annonces = 0;
+    for (const auto& c : hub.channels()) if (c.host_only) annonces = c.id;
+    REQUIRE(annonces != 0);
+    CHECK(!hub.post(alice, {annonces, 0, "spam"}, 1000, roster));
+    CHECK(hub.post(host, {annonces, 0, "officiel"}, 1000, roster));
+    CHECK(!hub.post(alice, {999, 0, "salon fantôme"}, 1000, roster));
+    // Mentions : plus long nom d'abord, e-mail ignoré, @tous réservé à l'hôte.
+    auto m = hub.post(alice, {kGeneralChannel, 0, "@anne-marie et @Anne, écrivez à x@Alice.fr @tous"}, 1000, roster);
+    REQUIRE(m.has_value());
+    CHECK_EQ(m.value().mentions.size(), 2u);
+    CHECK(m.value().mentions[0] == anne_marie.id);
+    CHECK(m.value().mentions[1] == anne.id);
+    CHECK(!m.value().mentions_everyone);
+    auto everyone = hub.post(host, {kGeneralChannel, 0, "@tous réunion"}, 1000, roster);
+    REQUIRE(everyone.has_value());
+    CHECK(everyone.value().mentions_everyone);
+    // Réponse dans un autre salon : refusée.
+    std::uint32_t frontend = 0;
+    for (const auto& c : hub.channels()) if (c.name == "frontend") frontend = c.id;
+    CHECK(!hub.post(alice, {frontend, m.value().id, "mauvais fil"}, 1000, roster));
+    CHECK(hub.post(alice, {kGeneralChannel, m.value().id, "bon fil"}, 1000, roster));
+    // Réactions idempotentes, retrait, bornes.
+    const auto id = m.value().id;
+    CHECK(hub.apply(anne, {ChannelActionKind::ReactAdd, id, "🔥"}, 1000, roster));
+    auto twice = hub.apply(anne, {ChannelActionKind::ReactAdd, id, "🔥"}, 1000, roster);
+    REQUIRE(twice.has_value());
+    CHECK_EQ(twice.value().reactions[0].users.size(), 1u);
+    CHECK(!hub.apply(anne, {ChannelActionKind::ReactAdd, id, "a b"}, 1000, roster));
+    auto removed = hub.apply(anne, {ChannelActionKind::ReactRemove, id, "🔥"}, 1000, roster);
+    REQUIRE(removed.has_value());
+    CHECK(removed.value().reactions.empty());
+    // Édition : auteur seul. Suppression : auteur ou hôte. Épinglage : hôte seul.
+    CHECK(!hub.apply(anne, {ChannelActionKind::Edit, id, "volé"}, 1000, roster));
+    CHECK(hub.apply(alice, {ChannelActionKind::Edit, id, "corrigé"}, 2000, roster).value().edited_ms == 2000);
+    CHECK(!hub.apply(alice, {ChannelActionKind::Pin, id, ""}, 2000, roster));
+    CHECK(hub.apply(host, {ChannelActionKind::Pin, id, ""}, 2000, roster).value().pinned);
+    auto gone = hub.apply(host, {ChannelActionKind::Delete, id, ""}, 2000, roster);
+    REQUIRE(gone.has_value());
+    CHECK(gone.value().deleted); CHECK(gone.value().body.empty()); CHECK(!gone.value().pinned);
+    CHECK(!hub.apply(anne, {ChannelActionKind::ReactAdd, id, "👍"}, 2000, roster));
+    // Anti-spam : 8 messages par fenêtre de 5 s pour un invité, l'hôte exempté.
+    int accepted = 0;
+    for (int i = 0; i < 20; ++i) accepted += hub.post(anne, {frontend, 0, "msg"}, 10000, roster) ? 1 : 0;
+    CHECK_EQ(accepted, 8);
+    CHECK(hub.post(anne, {frontend, 0, "plus tard"}, 15001, roster));
+    for (int i = 0; i < 20; ++i) CHECK(hub.post(host, {frontend, 0, "hôte"}, 10000, roster));
+    // Historique borné par salon.
+    for (int i = 0; i < 400; ++i) (void)hub.post(host, {kGeneralChannel, 0, "x"}, 20000, roster);
+    CHECK_EQ(hub.history(kGeneralChannel, 1000).size(), kMaxChannelHistory);
+    // Saisie : une notification par 2 s.
+    CHECK(hub.typing_allowed(alice.id, 50000));
+    CHECK(!hub.typing_allowed(alice.id, 51000));
+    CHECK(hub.typing_allowed(alice.id, 52001));
+    std::vector<TypingEntry> typing;
+    note_typing(typing, {frontend, alice.id, "Alice"}, 100);
+    note_typing(typing, {frontend, alice.id, "Alice"}, 200);
+    CHECK_EQ(typing.size(), 1u);
+    CHECK(!prune_typing(typing, 200 + kTypingDisplayMs - 1));
+    CHECK(prune_typing(typing, 200 + kTypingDisplayMs));
+    // Salons : plafond.
+    ChatHub small(false);
+    for (std::size_t i = 1; i < kMaxChannels; ++i) CHECK(small.create_channel("s" + std::to_string(i), "", false));
+    CHECK(!small.create_channel("de-trop", "", false));
+}
+
+static void chat_hub_wire_roundtrip_and_guards() {
+    using namespace plpt::net;
+    ChannelMessage m;
+    m.id = 42; m.channel = 3; m.sender = ParticipantId{7}; m.sender_name = "Zoé"; m.body = "Salut @Bob\nligne 2";
+    m.sent_ms = 123; m.reply_to = 41; m.edited_ms = 200; m.pinned = true; m.mentions = {ParticipantId{8}};
+    m.reactions = {ChannelReaction{"🎉", {ParticipantId{8}, ParticipantId{9}}}};
+    auto back = decode_channel_message(encode(m));
+    REQUIRE(back.has_value());
+    CHECK_EQ(back.value().body, m.body); CHECK_EQ(back.value().reply_to, 41u); CHECK(back.value().pinned);
+    CHECK_EQ(back.value().reactions[0].users.size(), 2u); CHECK(back.value().mentions[0] == ParticipantId{8});
+    auto bytes = encode(m);
+    bytes.push_back(0);
+    CHECK(!decode_channel_message(bytes));        // octet surnuméraire
+    bytes.pop_back(); bytes.pop_back();
+    CHECK(!decode_channel_message(bytes));        // tronqué
+    ChannelMessage deleted = m; deleted.deleted = true;
+    CHECK(!decode_channel_message(encode(deleted))); // supprimé mais corps présent
+    ChannelList list{{ChannelInfo{1, "général", "Discussion", ChannelKind::Text, false}}};
+    auto l = decode_channel_list(encode(list));
+    REQUIRE(l.has_value()); CHECK_EQ(l.value().channels[0].name, std::string("général"));
+    auto p = decode_channel_post(encode(ChannelPost{2, 5, "ok"}));
+    REQUIRE(p.has_value()); CHECK_EQ(p.value().reply_to, 5u);
+    CHECK(!decode_channel_post(encode(ChannelPost{0, 0, "salon nul"})));
+    auto a = decode_channel_action(encode(ChannelAction{ChannelActionKind::Pin, 9, ""}));
+    REQUIRE(a.has_value()); CHECK(a.value().kind == ChannelActionKind::Pin);
+    auto bad_action = encode(ChannelAction{ChannelActionKind::Pin, 9, ""}); bad_action[0] = 77;
+    CHECK(!decode_channel_action(bad_action));
+    auto t = decode_typing(encode(TypingNotice{4, ParticipantId{2}, "Alice"}));
+    REQUIRE(t.has_value()); CHECK_EQ(t.value().channel, 4u);
+    std::mt19937 rng(77);
+    const auto good = encode(m);
+    for (int i = 0; i < 500; ++i) {
+        auto mutated = good;
+        mutated[rng() % mutated.size()] = static_cast<std::uint8_t>(rng());
+        (void)decode_channel_message(mutated); // jamais de crash ni de lecture hors bornes (ASan)
+    }
+}
+
+static void chat_hub_history_persists_and_rejects_corruption() {
+    using namespace plpt::net;
+    namespace fs = std::filesystem;
+    ChatHub hub;
+    const ChatHub::Member host{ParticipantId{1}, "Hôte", true};
+    const ChatHub::Member zoe{ParticipantId{2}, "Zoé", false};
+    const std::vector<ChatHub::Member> roster{host, zoe};
+    CHECK(!hub.dirty());
+    auto created = hub.create_channel("Infra", "Serveurs", false);
+    REQUIRE(created.has_value());
+    auto first = hub.post(zoe, {kGeneralChannel, 0, "Bonjour @Hôte"}, 1000, roster);
+    REQUIRE(first.has_value());
+    auto second = hub.post(host, {created.value().id, 0, "```\nmake\n```"}, 1001, roster);
+    REQUIRE(second.has_value());
+    REQUIRE(hub.apply(zoe, {ChannelActionKind::ReactAdd, second.value().id, "👍"}, 1002, roster).has_value());
+    CHECK(hub.dirty());
+    const auto bytes = hub.serialize();
+
+    ChatHub restored(false);
+    REQUIRE(restored.restore(bytes).has_value());
+    CHECK(!restored.dirty());
+    CHECK_EQ(restored.channels().size(), hub.channels().size());
+    CHECK_EQ(restored.message_count(), 2u);
+    CHECK(restored.find_message(second.value().id) != nullptr);
+    CHECK_EQ(restored.find_message(second.value().id)->reactions.size(), 1u);
+    // Les identifiants continuent après la restauration : jamais de collision.
+    auto next = restored.post(zoe, {kGeneralChannel, first.value().id, "suite"}, 2000, roster);
+    REQUIRE(next.has_value());
+    CHECK(next.value().id > second.value().id);
+    auto again = restored.create_channel("autre", "", false);
+    REQUIRE(again.has_value());
+    CHECK(again.value().id > created.value().id);
+
+    // Fichier corrompu : refus, et l'état courant reste intact.
+    const auto before = restored.message_count();
+    auto bad = bytes; bad[0] = 'X';
+    CHECK(!restored.restore(bad));
+    auto truncated = bytes; truncated.resize(bytes.size() / 2);
+    CHECK(!restored.restore(truncated));
+    auto version = bytes; version[7] = 9;
+    auto v = restored.restore(version);
+    REQUIRE(!v);
+    CHECK_EQ(v.error().code, ErrorCode::UnsupportedVersion);
+    CHECK_EQ(restored.message_count(), before);
+    std::mt19937 rng(99);
+    for (int i = 0; i < 300; ++i) {
+        auto m = bytes;
+        m[rng() % m.size()] = static_cast<std::uint8_t>(rng());
+        ChatHub scratch(false);
+        (void)scratch.restore(m); // jamais de crash (bornes vérifiées comme sur le fil)
+    }
+
+    // Fichier : écriture atomique, relecture, effacement. Chemin accentué.
+    const fs::path dir = fs::temp_directory_path() / ("ldevlink237-test-" + std::to_string(rng()));
+    const std::string path = (dir / "historique-é.ldh").string();
+    REQUIRE(save_history_file(path, hub).has_value());
+    ChatHub from_disk(false);
+    REQUIRE(load_history_file(path, from_disk).has_value());
+    CHECK_EQ(from_disk.message_count(), 2u);
+    CHECK(erase_history_file(path).has_value());
+    auto missing = load_history_file(path, from_disk);
+    REQUIRE(!missing);
+    CHECK_EQ(missing.error().code, ErrorCode::NotFound);
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 int main() {
     CASE(result_invariants); CASE(exact_classifier_and_ancestry); CASE(cycles_missing_and_reused_pid);
     CASE(registry_grouping_and_no_auto_share); CASE(registry_churn_and_incomplete); CASE(unknown_owner_cannot_retain_selection);
@@ -1707,6 +2074,10 @@ int main() {
     CASE(browser_backend_selection_and_lifecycle);
     CASE(share_policy_modes_are_enforced_server_side); CASE(share_media_records_are_bounded);
     CASE(share_view_mapping_letterbox_and_text_split);
+    CASE(jpeg_codec_roundtrip_quality); CASE(jpeg_decoder_rejects_hostile_input);
+    CASE(jpeg_guest_decoder_matches_portable_codec); CASE(tcp_engine_keepalive_and_dual_stack);
+    CASE(chat_hub_channels_permissions_and_bounds); CASE(chat_hub_wire_roundtrip_and_guards);
+    CASE(chat_hub_history_persists_and_rejects_corruption);
     return plpt_test::finish("unit");
 }
 

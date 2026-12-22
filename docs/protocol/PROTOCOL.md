@@ -1,6 +1,6 @@
 # Protocole DevLink — plan de contrôle, messagerie et canal média
 
-**Version courante : 1.5** (`kProtocolMinor`, `engine/protocol/envelope.hpp`).
+**Version courante : 1.6** (`kProtocolMinor`, `engine/protocol/envelope.hpp`).
 Historique des mineures : 1.1 partage LAN, 1.2 reprise de place, 1.3 upgrade TLS
 (ADR-016/017), 1.4 offre média (ADR-018), 1.5 signalements et identifiant de
 l'hôte (ADR-019). Les mineures sont rétrocompatibles au décodage ; l'hôte refuse
@@ -85,6 +85,28 @@ payload.
   attribue l'identifiant (`ReportId`), réhorodate, conserve en mémoire (200 au
   plus, oubliés à l'arrêt) et envoie un accusé système **à l'auteur seul**. Le
   journal d'événements ne contient jamais le texte. Ni capture, ni pièce jointe.
+
+## Messagerie de groupe — salons (protocole 1.6)
+
+Salons textuels à la Discord, implémentés par `engine/net/chat_hub.{hpp,cpp}`.
+L'hôte est l'autorité : identifiants, horodatage, permissions, mentions et état
+des réactions sont calculés chez lui, jamais crus du pair.
+
+| Type | Sens | Charge utile | Plafond |
+|---|---|---|---|
+| `ChannelList` (20) | hôte → invités | ≤ 32 salons : id, nom normalisé (≤ 32 o), sujet (≤ 160 o), type, réservé à l'hôte | 8 Kio |
+| `ChannelMessage` (21) | hôte → invités | message complet (création **ou** mise à jour par id) : salon, auteur, corps ≤ 4 Kio, réponse, édition, drapeaux supprimé/épinglé/@tous, ≤ 16 mentions, ≤ 20 réactions × 64 auteurs | 32 Kio |
+| `ChannelPost` (22) | invité → hôte | salon, réponse éventuelle, corps | 8 Kio |
+| `ChannelAction` (23) | invité → hôte | réagir / retirer / modifier / supprimer / épingler / désépingler | 8 Kio |
+| `Presence` (9) | les deux | « en train d'écrire » : salon (+ auteur côté hôte) | 2 Kio |
+
+Règles : #général est permanent ; un salon d'annonces n'accepte que l'hôte ;
+seul l'auteur modifie, l'auteur ou l'hôte supprime, seul l'hôte épingle (≤ 50
+par salon) ; `@tous` n'est honoré que pour l'hôte ; 8 messages / 5 s et 24
+actions / 5 s par invité ; « en train d'écrire » ≤ 1 / 2 s ; historique de 300
+messages par salon, 40 renvoyés à l'arrivée (≤ ¼ de la file sortante). Une
+trame invalide ferme la connexion ; un refus de permission ou de débit renvoie
+une trame `Error` à l'auteur seul. Rétention en mémoire, durée de la session.
 
 ## Codec média et canal média (protocole 1.4, ADR-018)
 

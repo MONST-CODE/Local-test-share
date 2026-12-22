@@ -69,6 +69,8 @@ struct ShareGuest::Impl {
         }
         (void)sock.set_nonblocking(false);
         (void)sock.set_no_delay(true);
+        // Le canal média n'a pas de heartbeat : le keepalive détecte un hôte disparu.
+        (void)sock.set_keepalive(true);
         const auto hello = encode_hello(MediaHello{config.session.value, config.self.value});
         std::size_t sent = 0;
         (void)sock.set_timeouts(3000ms, 3000ms);

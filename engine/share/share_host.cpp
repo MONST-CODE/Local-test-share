@@ -216,6 +216,8 @@ struct ShareHost::Impl {
                 continue;
             }
             Socket s = std::move(accepted).value();
+            (void)s.set_no_delay(true);
+            (void)s.set_keepalive(true); // invité muet (Wi-Fi coupé) : file média libérée
             std::lock_guard l(mutex);
             const auto now_ms = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                 SteadyClock::now().time_since_epoch()).count());

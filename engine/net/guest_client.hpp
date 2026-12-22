@@ -8,6 +8,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <map>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -22,6 +23,7 @@
 #include "transport.hpp"
 #include "../session/session.hpp"
 #include "chat.hpp"
+#include "chat_hub.hpp"
 #include "wire.hpp"
 
 namespace plpt::net {
@@ -97,6 +99,12 @@ struct GuestSnapshot {
     std::vector<GuestPeer> peers;
     std::vector<GuestService> services;
     std::vector<ChatLine> chat;
+    // Messagerie de groupe (1.6) : uniquement ce que l'hôte a réellement diffusé.
+    std::vector<ChannelInfo> channels;
+    std::vector<ChannelMessage> channel_messages; // triés par identifiant
+    std::vector<TypingEntry> typing;
+    std::string last_refusal;          // dernier refus de l'hôte (débit, permission…)
+    std::uint64_t refusal_revision = 0;
     std::vector<std::string> events;
     std::vector<Error> warnings;
     GuestCounters counters;
@@ -153,6 +161,11 @@ public:
     // événement système visible de l'auteur seul.
     bool submit_feedback(FeedbackSeverity severity, std::string description, std::string context);
     bool leave();
+    // Messagerie de groupe (protocole 1.6). Rien n'est affiché avant l'écho de
+    // l'hôte : l'invité voit exactement ce que la session a accepté.
+    bool post_channel(std::uint32_t channel, std::string body, std::uint64_t reply_to = 0);
+    bool channel_action(ChannelActionKind kind, std::uint64_t message_id, std::string text = {});
+    bool send_typing(std::uint32_t channel);
 
     // Secret matériel de reprise, à replacer dans un GuestConfig pour retrouver SA
     // place après une coupure. Ne jamais l'afficher, le journaliser ni l'annoncer :
@@ -163,7 +176,7 @@ public:
     std::optional<MediaOffer> media_offer() const;
 
 private:
-    enum class CommandKind : std::uint8_t { PostChat, PostDirect, Feedback, Leave, Stop };
+    enum class CommandKind : std::uint8_t { PostChat, PostDirect, Feedback, Leave, PostChannel, ChannelAct, Typing, Stop };
     // Type complet : la file de commandes l'instancie dans l'en-tête.
     struct Command {
         CommandKind kind = CommandKind::Stop;
@@ -171,6 +184,9 @@ private:
         std::string text;
         std::string context{};          // Feedback seulement
         std::uint8_t severity = 0;      // Feedback seulement
+        std::uint32_t channel = 0;      // salons (1.6)
+        std::uint64_t message_id = 0;   // réponse citée ou cible d'une action
+        std::uint8_t action = 0;        // ChannelActionKind
     };
 
     bool enqueue(Command command);
@@ -220,6 +236,7 @@ private:
     std::string resume_secret_;        // gardée par mutex_ : lue depuis d'autres threads.
     std::optional<MediaOffer> media_offer_; // gardée par mutex_.
     std::deque<ChatLine> chat_;        // anneau borné, même borne que l'hôte.
+    std::map<std::uint64_t, ChannelMessage> channel_messages_; // borné (kMaxGuestChannelMessages)
     std::deque<std::string> events_;
 
     mutable std::mutex mutex_;

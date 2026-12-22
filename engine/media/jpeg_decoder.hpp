@@ -1,22 +1,17 @@
 #pragma once
 // DevLink — engine/media/jpeg_decoder.hpp — guest-side frame decoder (ADR-018).
-// Windows: Windows Imaging Component (OS codec, patched by Windows Update, no
-// redistributed library). Other platforms: explicit Unsupported until a
-// maintained decoder is integrated and qualified.
+// Windows: Windows Imaging Component (OS codec, patched by Windows Update), with
+// the in-tree portable codec (jpeg_codec.hpp) as fallback if WIC is missing.
+// Other platforms: the in-tree portable baseline decoder (no third-party code).
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "../core/result.hpp"
+#include "jpeg_codec.hpp"
 
 namespace plpt::media {
-
-struct DecodedImage {
-    std::uint32_t width = 0;
-    std::uint32_t height = 0;
-    std::vector<std::uint8_t> rgba; // tightly packed RGBA8, width*height*4
-};
 
 // One decoder per thread (it owns COM state on Windows). Not thread-safe.
 class JpegDecoder {

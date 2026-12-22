@@ -1,4 +1,4 @@
-// DevLink — app/desktop_ui/design_system/window_icon_data.cpp
+// LDEVLINK237 — app/desktop_ui/design_system/window_icon_data.cpp
 // Fichier GÉNÉRÉ (tools/branding/export_icons.py) : ne pas éditer à la main.
 #include "window_icon_data.hpp"
 

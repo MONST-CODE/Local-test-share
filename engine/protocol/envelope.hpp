@@ -11,7 +11,10 @@ namespace plpt::model {
 // muet sur une identité devinée). Aucune révision n'a jamais retiré de champ.
 // 1.5 : signalement d'anomalie invité -> hôte (MessageType::Feedback, payload
 // FeedbackReport borné) ; l'hôte accuse réception à l'auteur seul.
-inline constexpr std::uint16_t kProtocolMajor = 1, kProtocolMinor = 5;
+// 1.6 : messagerie de groupe (salons à la Discord) : liste des salons, messages
+// de salon avec réponses/réactions/mentions, actions (réagir, modifier,
+// supprimer, épingler) et « en train d'écrire » (MessageType::Presence).
+inline constexpr std::uint16_t kProtocolMajor = 1, kProtocolMinor = 6;
 inline constexpr std::size_t kEnvelopeHeaderBytes = 56;
 // Flux logiques multiplexés dans stream_id. Un seul est réellement utilisé par le
 // partage LAN (Control) ; les autres restent réservés et jamais acceptés en vrac.
@@ -30,7 +33,12 @@ enum class MessageType : std::uint16_t {
     // Protocole 1.4 (ADR-018) : autorisation du canal média, émise par l'hôte
     // UNIQUEMENT sur un canal de contrôle TLS 1.3 déjà authentifié. Porte la
     // clé PSK propre à ce participant pour le canal média séparé.
-    MediaOffer = 19
+    MediaOffer = 19,
+    // Protocole 1.6 : salons de discussion (engine/net/chat_hub.hpp).
+    ChannelList = 20,     // hôte -> invités : salons existants
+    ChannelMessage = 21,  // hôte -> invités : message complet (création ou mise à jour)
+    ChannelPost = 22,     // invité -> hôte : nouveau message dans un salon
+    ChannelAction = 23    // invité -> hôte : réagir, modifier, supprimer, épingler
 };
 struct Envelope {
     std::uint16_t protocol_major = kProtocolMajor, protocol_minor = kProtocolMinor;

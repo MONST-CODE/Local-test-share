@@ -1,4 +1,4 @@
-# Changelog — DevLink
+# Changelog — LDEVLINK237 (ex-DevLink)
 
 > **Historique non qualifié, pas une déclaration de release.** Les entrées datées du
 > 17 novembre contiennent des affirmations qui ne correspondaient pas au code audité
@@ -9,6 +9,55 @@
 Toutes les évolutions et jalons notables de **DevLink** sont consignés dans ce fichier.
 
 ---
+
+## Non publié — LDEVLINK237
+
+- **Nouveau nom : LDEVLINK237** (fenêtre, bandeau de build, interface, CLI). Les
+  identifiants de fil et de cryptographie (`plpt`, libellés de dérivation) et les
+  noms d'exécutables `devlink-*` restent stables pour la compatibilité.
+- **Messagerie de groupe façon Discord (protocole 1.6)** : salons #général,
+  #annonces (hôte seul), #frontend, #backend, #bugs, #revue-code, #détente ;
+  création de salons par l'hôte ; réponses en fil, réactions, mentions @nom /
+  @tous, édition et suppression, épinglage, « en train d'écrire », historique
+  envoyé à l'arrivée, non-lus et pastilles de mention, notifications.
+- **Écran de messagerie en trois colonnes** : salons et messages privés, fil
+  groupé par auteur avec avatars, séparateurs de jour et « NOUVEAU », blocs de
+  code, barre d'actions au survol, @autocomplétion, ↑ pour modifier, membres en
+  ligne / hors ligne.
+- **Moteur TCP** : keepalive noyau sur les canaux de contrôle et média (pair
+  disparu détecté en ~30 s au lieu de ~2 h), connexion du transport bornée à 5 s,
+  IPv6, `TCP_NODELAY` systématique, port exclusif sous Windows, file d'écoute 64.
+- **Codec JPEG portable maison** (décodeur baseline + encodeur, ITU T.81, sans
+  bibliothèque tierce) : l'invité n'est plus limité à Windows/WIC ; WIC garde la
+  priorité sous Windows avec repli sur le codec maison.
+  Suréchantillonnage chroma interpolé (qualité identique à WIC : 48,0 dB en
+  4:2:0, concordance 55 dB) et IDCT rapide AAN : 720p décodé à ~42 images/s en
+  -O2 (contre 28 auparavant), au-dessus de l'objectif de 30.
+- **Recherche dans les salons** (bouton ⌕ ou Ctrl+F) : résultats à la frappe,
+  clic = ouverture du salon, message centré et mis en évidence ; **compteur de
+  non-lus** sur l'onglet « Messagerie » (point quand une mention vous vise).
+- **Texte riche dans la messagerie** : mentions en pastille (orange quand elles
+  vous visent), liens http(s) soulignés et copiés d'un clic, fil compact.
+- **Corrections** : la police monospace n'était jamais chargée sous Windows
+  (`consolas.ttf` au lieu de `consola.ttf`) ; un onglet demandé au lancement
+  était écrasé au démarrage de session ; table Huffman hostile pouvant déborder
+  l'index rapide du décodeur (trouvé par les tests de mutation) ; libellé de mode
+  de partage affiché en police de code.
+- **Historique des salons conservé sur le poste de l'hôte** (fichier `.ldh` par
+  nom de session dans `%LOCALAPPDATA%\LDEVLINK237\historique`). Il est
+  enregistré toutes les ~3 s avec un remplacement atomique. Un fichier corrompu
+  ou d'une version inconnue est refusé. Les messages privés ne sont jamais écrits.
+  Option `--keep-history`, et bouton d'effacement dans la configuration.
+- **Réactions par symboles lisibles** (✔ ❤ ★ ☺ ☹ ⚡ ☕ ✨ ❓ ✋ ♫ ☀), dessinés par une
+  police de symboles fusionnée.
+- **Correction** : un hub de messagerie neuf se croyait « modifié ». Un historique
+  illisible pouvait donc être écrasé 3 s après le démarrage, avant tout nouveau
+  message.
+- **Documentation d'usage** : `docs/USER_GUIDE.md` (lancement, messagerie,
+  raccourcis, emojis, historique).
+- **Qualification messagerie** : `--tab`, `--chat-say`, `--chat-react`,
+  `--chat-reply`, `--chat-pin` pour rejouer une vraie conversation à plusieurs
+  postes et capturer l'écran.
 
 ## [Non publié] — 2026-11-21 — protocole 1.5, signalements, interface de build
 

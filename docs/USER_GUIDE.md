@@ -67,18 +67,118 @@ Au premier partage, Windows demande l'accès réseau : autorisez-le pour les
 | Aucune session annoncée | multicast bloqué par le réseau : saisie manuelle de l'adresse et du port |
 | Page blanche ou bloquée | une ressource vient d'une origine non autorisée : ajoutez-la (compteurs « bloqués » dans Session active) |
 
-## Messagerie et signalements
+## Lancer l'application
 
-Les deux passent par le canal de contrôle chiffré (TLS 1.3) de la session, sans
-service tiers. Rien n'est conservé après l'arrêt de la session.
+Double-cliquez sur `devlink-desktop.exe` (dossier `out\windows\debug\bin` après
+`build.bat debug`, ou le dossier du paquet ZIP). Tout se fait ensuite dans la
+fenêtre. La ligne de commande sert surtout à tester vite à deux postes :
 
-**Messagerie** (onglet Messagerie) : choisissez le destinataire à gauche de la
-zone de saisie, « Canal général » ou un participant (un invité peut aussi écrire
-à l'hôte). Un message privé est signalé « (privé) A → B ». L'hôte étant le serveur
-de la session, il peut lire les messages privés entre invités : ils ne sont pas
-chiffrés de bout en bout entre invités.
+```bat
+:: Hôte : partage http://127.0.0.1:3000 en mode B, historique des salons conservé
+devlink-desktop --host http://127.0.0.1:3000 --mode B --keep-history --print-invite
 
-**Signalements** (onglet Signalements) :
+:: Invité : rejoint l'hôte (adresse, port et code affichés par l'hôte)
+devlink-desktop --join 192.168.1.20 47100 --code ABCD-1234 --name Zoé --tab messaging
+```
+
+| Option | Effet |
+|---|---|
+| `--host <origines>` | démarre directement un partage des origines données (séparées par des virgules) |
+| `--entry URL` · `--mode A\|B\|C` · `--bind IP` | page d'entrée, mode de partage, interface réseau |
+| `--no-approval` | admet les invités sans approbation (tests uniquement) |
+| `--keep-history` | conserve l'historique des salons sur ce poste (en ligne de commande, il est **désactivé** par défaut) |
+| `--print-invite` | affiche adresse, port et code d'invitation dans la console |
+| `--join <IP> <port> --code <code>` | rejoint une session ; `--name` fixe votre nom, `--request-control` demande le contrôle (mode B) |
+| `--tab messaging\|session\|vue\|signalements\|diagnostics` | onglet ouvert au démarrage |
+| `--chat-say texte` · `--chat-react symbole` · `--chat-reply texte` · `--chat-pin` · `--chat-search texte` | rejoue une conversation (qualification, captures) |
+
+## Messagerie
+
+Tout passe par le canal de contrôle chiffré (TLS 1.3) de la session, sans service
+tiers. L'hôte est le serveur de la session : il fait autorité sur les salons et
+peut techniquement lire les messages privés entre invités (pas de chiffrement de
+bout en bout entre invités).
+
+### L'écran en trois colonnes
+
+- **À gauche — salons et messages privés.** Salons par défaut : #général,
+  #annonces (seul l'hôte y écrit), #frontend, #backend, #bugs, #revue-code,
+  #détente. L'hôte crée un salon avec le bouton **+**. Chaque salon affiche son
+  nombre de non-lus et une pastille quand une mention vous vise. Sous les salons :
+  vos conversations privées.
+- **Au centre — le fil.** Les messages sont groupés par auteur avec la date
+  (séparateur « NOUVEAU » au premier non-lu). Les mentions @nom apparaissent en
+  pastille (orange si elles vous visent). Les liens http(s) sont soulignés et se
+  copient d'un clic. Les blocs entre ``` s'affichent en police de code. L'onglet
+  « Messagerie » affiche le total des non-lus.
+- **À droite — les membres** en ligne / hors ligne. Cliquez sur un membre pour
+  lui écrire en privé (un invité peut écrire à l'hôte).
+
+### Écrire
+
+| Touche | Action |
+|---|---|
+| Entrée | envoyer |
+| Ctrl+Entrée | nouvelle ligne |
+| ↑ (zone de saisie vide) | modifier votre dernier message |
+| Échap | annuler une modification ou une réponse |
+| @ | proposer les membres ; l'hôte dispose aussi de **@tous** |
+| Ctrl+F ou ⌕ Rechercher | chercher dans tous les salons. Un clic sur un résultat ouvre le salon et met le message en évidence |
+
+Au survol d'un message, la barre d'actions propose : **✔** (réaction rapide),
+**☺+** (choisir une réaction), **↩** répondre, **✎** modifier et **✖** supprimer
+(vos messages), **⚑** épingler ou désépingler (hôte). Le bouton des épinglés,
+en tête du salon, liste les messages épinglés.
+
+### Emojis et réactions
+
+Douze symboles sont proposés dans la fenêtre **☺+** :
+
+✔ ❤ ★ ☺ ☹ ⚡ ☕ ✨ ❓ ✋ ♫ ☀
+
+- Sous le message, chaque réaction s'affiche comme une puce « symbole + nombre ».
+  Elle est surlignée si vous avez réagi. Un clic sur la puce ajoute ou retire
+  votre réaction. Survolez-la pour voir qui a réagi.
+- Les symboles s'affichent en **monochrome**, dans la couleur du thème : c'est
+  voulu. Ils viennent de la police de symboles embarquée
+  (`assets/fonts/ui-symbols.ttf`), sinon de *Segoe UI Symbol* sous Windows. Les
+  emojis couleur (😀 🎉 👍) demanderaient FreeType, non intégré. Collés dans un
+  message, ils sont bien transmis, mais ils peuvent s'afficher comme « ? » ou
+  comme un carré vide.
+
+### Historique des salons
+
+- **Activé par défaut dans l'interface** : case « Conserver l'historique des
+  salons sur ce poste », dans la configuration du partage, côté **hôte**. Seul
+  l'hôte stocke l'historique. À leur arrivée, les invités reçoivent les derniers
+  messages de chaque salon.
+- **Emplacement** : `%LOCALAPPDATA%\LDEVLINK237\historique\<nom-de-session>.ldh`
+  (sous Linux : `~/.local/share/ldevlink237/historique/`). Il y a un fichier par
+  **nom de session** : relancez une session du même nom pour retrouver vos salons,
+  vos messages, vos réactions et vos épinglés. Le dépôt partagé ne contient jamais
+  ce fichier.
+- **Contenu** : salons, messages, réactions et épinglés. Les **messages privés ne
+  sont jamais écrits** sur le disque, et les signalements non plus.
+- **Enregistrement** : environ toutes les 3 secondes quand quelque chose a
+  changé, plus un enregistrement final à l'arrêt. L'écriture passe par un fichier
+  temporaire puis un remplacement atomique : une coupure ne laisse pas de fichier
+  à moitié écrit.
+- **État visible** : en tête de la messagerie côté hôte, survolez « ⌛ historique »
+  pour lire l'état réel : *restauré : N message(s), M salon(s)*, *conservé sur ce
+  poste (nouveau)*, *en mémoire seulement*, ou *illisible, ignoré : cause*. Un
+  fichier illisible ou d'une autre version n'est pas chargé, et il n'est écrasé
+  qu'au premier nouveau message.
+- **Effacer** : bouton « Effacer l'historique de cette session » dans la
+  configuration, une fois la session arrêtée.
+- Décochez la case (ou omettez `--keep-history` en ligne de commande) : tout reste
+  en mémoire et disparaît à l'arrêt.
+
+## Signalements
+
+Ils passent eux aussi par le canal de contrôle chiffré, ne sont gardés qu'en
+mémoire et sont perdus à l'arrêt.
+
+Onglet **Signalements** :
 
 - *Côté invité* : choisissez la gravité (information, mineure, majeure, bloquante),
   indiquez éventuellement le contexte (écran, route, étape) et décrivez ce que vous

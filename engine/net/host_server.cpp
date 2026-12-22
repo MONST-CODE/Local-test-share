@@ -137,6 +137,24 @@ Result<std::uint16_t> HostServer::start(HostConfig config) {
     session_ = std::make_unique<model::Session>(SessionId{session_id_},
         model::SessionPolicy{config_.max_participants, config_.session_ttl_ms}, clock_);
     messaging_ = std::make_unique<model::Messaging>(*session_);
+    hub_ = ChatHub{};
+    typing_.clear();
+    history_note_ = "historique en mémoire seulement : effacé à l'arrêt";
+    if (!config_.history_path.empty()) {
+        auto loaded = load_history_file(config_.history_path, hub_);
+        if (loaded) {
+            history_note_ = "historique restauré : " + std::to_string(hub_.message_count()) + " message(s), " +
+                std::to_string(hub_.channels().size()) + " salon(s)";
+        } else if (loaded.error().code == ErrorCode::NotFound) {
+            history_note_ = "historique conservé sur ce poste (nouveau)";
+        } else {
+            // Fichier illisible : on repart propre, sans écraser la preuve tant
+            // que rien n'a été écrit ; l'erreur est visible.
+            hub_ = ChatHub{};
+            history_note_ = "historique illisible, ignoré : " + loaded.error().message;
+            warnings_.push_back(loaded.error());
+        }
+    }
     participant_meta_.clear();
     if (auto host_id = session_->register_host(); !host_id) return Result<std::uint16_t>::failure(host_id.error());
     else host_participant_ = host_id.value();
@@ -223,6 +241,34 @@ bool HostServer::set_services(std::vector<SharedServiceRecord> services) {
 }
 bool HostServer::post_chat(std::string body) {
     return enqueue(Command{CommandKind::PostChat, 0, ParticipantId{}, std::move(body), {}});
+}
+bool HostServer::post_channel(std::uint32_t channel, std::string body, std::uint64_t reply_to) {
+    Command command{CommandKind::PostChannel, 0, ParticipantId{}, std::move(body), {}};
+    command.channel = channel;
+    command.message_id = reply_to;
+    return enqueue(std::move(command));
+}
+bool HostServer::channel_action(ChannelActionKind kind, std::uint64_t message_id, std::string text) {
+    Command command{CommandKind::ChannelAct, 0, ParticipantId{}, std::move(text), {}};
+    command.action = static_cast<std::uint8_t>(kind);
+    command.message_id = message_id;
+    return enqueue(std::move(command));
+}
+bool HostServer::create_channel(std::string name, std::string topic, bool host_only) {
+    Command command{CommandKind::CreateChannel, 0, ParticipantId{}, std::move(name), {}};
+    command.extra = std::move(topic);
+    command.flag = host_only;
+    return enqueue(std::move(command));
+}
+bool HostServer::remove_channel(std::uint32_t channel) {
+    Command command{CommandKind::RemoveChannel, 0, ParticipantId{}, {}, {}};
+    command.channel = channel;
+    return enqueue(std::move(command));
+}
+bool HostServer::send_typing(std::uint32_t channel) {
+    Command command{CommandKind::Typing, 0, ParticipantId{}, {}, {}};
+    command.channel = channel;
+    return enqueue(std::move(command));
 }
 bool HostServer::post_direct_message(ParticipantId peer, std::string body) {
     return enqueue(Command{CommandKind::PostDirect, 0, peer, std::move(body), {}});
@@ -361,9 +407,24 @@ void HostServer::run(std::stop_token token) {
     publish();
 }
 
+void HostServer::save_history(bool force) {
+    if (config_.history_path.empty() || !hub_.dirty()) return;
+    const auto now = clock_.now_monotonic_ms();
+    if (!force && now < next_history_save_ms_) return;
+    next_history_save_ms_ = now + 3000;
+    if (auto saved = save_history_file(config_.history_path, hub_); !saved) {
+        if (warnings_.size() < kMaxWarnings) warnings_.push_back(saved.error());
+        history_note_ = "historique non enregistré : " + saved.error().message;
+        ++revision_;
+        return;
+    }
+    hub_.mark_saved();
+}
+
 void HostServer::shutdown() {
     if (shutdown_done_) return;
     shutdown_done_ = true;
+    save_history(true);
     const auto now = clock_.now_monotonic_ms();
     for (auto& connection : connections_) {
         if (connection->phase == Connection::Phase::Authed || connection->phase == Connection::Phase::AwaitingApproval)
@@ -432,7 +493,7 @@ void HostServer::drain_commands() {
             line.id = posted.value();
             line.sender = host_participant_;
             line.body = body.value();
-            line.sent_ms = clock_.now_monotonic_ms();
+            line.sent_ms = clock_.now_wall_ms(); // heure réelle affichée à l'hôte
             relay_chat(line, config_.host_name, false, ParticipantId{});
             counters_.chat_relayed++;
             ++revision_;
@@ -456,7 +517,7 @@ void HostServer::drain_commands() {
             line.sender = host_participant_;
             line.recipient = command.participant;
             line.body = body.value();
-            line.sent_ms = clock_.now_monotonic_ms();
+            line.sent_ms = clock_.now_wall_ms(); // heure réelle affichée à l'hôte
             {
                 auto& stored = direct_channels_[direct_key(host_participant_, command.participant)];
                 stored.push_back(line);
@@ -465,6 +526,44 @@ void HostServer::drain_commands() {
             relay_chat(line, config_.host_name, true, command.participant);
             counters_.chat_relayed++;
             ++revision_;
+            break;
+        }
+        case CommandKind::PostChannel: {
+            const ChatHub::Member self{host_participant_, config_.host_name, true};
+            apply_hub_post(self, ChannelPost{command.channel, command.message_id, command.text}, nullptr);
+            break;
+        }
+        case CommandKind::ChannelAct: {
+            const ChatHub::Member self{host_participant_, config_.host_name, true};
+            apply_hub_action(self, ChannelAction{static_cast<ChannelActionKind>(command.action), command.message_id, command.text}, nullptr);
+            break;
+        }
+        case CommandKind::CreateChannel: {
+            auto created = hub_.create_channel(command.text, command.extra, command.flag);
+            if (!created) {
+                if (warnings_.size() < kMaxWarnings) warnings_.push_back(created.error());
+            } else {
+                record_event("salon #" + created.value().name + " créé");
+                broadcast_channel_list();
+            }
+            ++revision_;
+            break;
+        }
+        case CommandKind::RemoveChannel: {
+            const auto* info = hub_.find_channel(command.channel);
+            const std::string name = info ? info->name : std::string();
+            if (auto removed = hub_.remove_channel(command.channel); !removed) {
+                if (warnings_.size() < kMaxWarnings) warnings_.push_back(removed.error());
+            } else {
+                record_event("salon #" + name + " supprimé");
+                broadcast_channel_list();
+            }
+            ++revision_;
+            break;
+        }
+        case CommandKind::Typing: {
+            if (!hub_.find_channel(command.channel) || !hub_.typing_allowed(host_participant_, clock_.now_monotonic_ms())) break;
+            broadcast(model::MessageType::Presence, encode(TypingNotice{command.channel, host_participant_, config_.host_name}), ParticipantId{});
             break;
         }
         case CommandKind::PostEvent: {
@@ -662,6 +761,9 @@ void HostServer::accept_pending_connections() {
         connection->next_heartbeat_ms = now + config_.heartbeat_interval_ms;
         (void)connection->socket.set_nonblocking(true);
         (void)connection->socket.set_no_delay(true);
+        // Filet noyau : un invité dont le lien tombe sans FIN est détecté même
+        // si sa connexion n'a pas encore atteint la phase heartbeat (Authed).
+        (void)connection->socket.set_keepalive(true);
         const auto key = address_key(peer);
         auto entry = std::find_if(attempts_.begin(), attempts_.end(), [&](const auto& item) { return item.first == key; });
         if (entry == attempts_.end()) {
@@ -904,6 +1006,9 @@ void HostServer::handle_frame(Connection& connection, const model::Envelope& env
     case model::MessageType::Feedback: handle_feedback(connection, envelope); break;
     case model::MessageType::Heartbeat: handle_heartbeat(connection, envelope); break;
     case model::MessageType::Bye: handle_bye(connection, envelope); break;
+    case model::MessageType::ChannelPost: handle_channel_post(connection, envelope); break;
+    case model::MessageType::ChannelAction: handle_channel_action(connection, envelope); break;
+    case model::MessageType::Presence: handle_typing(connection, envelope); break;
     default:
         counters_.invalid_frames++;
         disconnect(connection, ErrorCode::ProtocolViolation, "type de message non autorisé sur le fil de contrôle", true);
@@ -1174,6 +1279,7 @@ void HostServer::admit(Connection& connection) {
         return encode(info);
     }());
     queue_frame(connection, model::MessageType::ServiceList, encode(build_service_list()));
+    send_channel_backlog(connection);
     // Partage réel : la clé du canal média ne part que sur un canal TLS 1.3
     // authentifié. Sans chiffrement, aucune offre : le partage n'est pas servi.
     if (config_.share && connection.secure) {
@@ -1306,7 +1412,7 @@ void HostServer::handle_chat(Connection& connection, const model::Envelope& enve
         line.sender = connection.participant;
         line.recipient = recipient;
         line.body = body.value();
-        line.sent_ms = clock_.now_monotonic_ms();
+        line.sent_ms = clock_.now_wall_ms(); // heure réelle affichée à l'hôte
         auto& stored = direct_channels_[direct_key(connection.participant, recipient)];
         stored.push_back(line);
         if (stored.size() > 200) stored.pop_front();
@@ -1328,12 +1434,108 @@ void HostServer::handle_chat(Connection& connection, const model::Envelope& enve
     line.id = posted.value();
     line.sender = connection.participant;
     line.body = body.value();
-    line.sent_ms = clock_.now_monotonic_ms();
+    line.sent_ms = clock_.now_wall_ms(); // heure réelle affichée à l'hôte
     relay_chat(line, connection.guest_name, false, ParticipantId{});
     counters_.chat_relayed++;
     participant_meta_[connection.participant].chat_messages++;
     ++revision_;
     publish();
+}
+
+// ---------------------------------------------------------------------------
+// Messagerie de groupe (protocole 1.6)
+// ---------------------------------------------------------------------------
+std::vector<ChatHub::Member> HostServer::hub_roster() const {
+    std::vector<ChatHub::Member> roster;
+    roster.push_back({host_participant_, config_.host_name, true});
+    for (const auto& [id, meta] : participant_meta_) roster.push_back({id, meta.name, false});
+    return roster;
+}
+
+void HostServer::broadcast_channel_list() {
+    broadcast(model::MessageType::ChannelList, encode(ChannelList{hub_.channels()}), ParticipantId{});
+    ++revision_;
+}
+
+void HostServer::send_channel_backlog(Connection& connection) {
+    queue_frame(connection, model::MessageType::ChannelList, encode(ChannelList{hub_.channels()}));
+    // Historique récent : 40 messages par salon, dans la limite d'un quart de la
+    // file sortante pour ne jamais saturer un invité qui arrive.
+    std::size_t budget = kMaxOutboxBytes / 4;
+    for (const auto& message : hub_.recent(40)) {
+        const auto payload = encode(message);
+        if (payload.size() > budget) break;
+        budget -= payload.size();
+        queue_frame(connection, model::MessageType::ChannelMessage, payload);
+    }
+}
+
+void HostServer::apply_hub_post(const ChatHub::Member& author, const ChannelPost& post, Connection* origin) {
+    const auto roster = hub_roster();
+    auto posted = hub_.post(author, post, clock_.now_wall_ms(), roster);
+    if (!posted) {
+        if (origin) queue_frame(*origin, model::MessageType::Error, encode(ErrorNotice{posted.error().code, posted.error().message}));
+        if (warnings_.size() < kMaxWarnings && !origin) warnings_.push_back(posted.error());
+        ++revision_;
+        return;
+    }
+    clear_typing(typing_, author.id, post.channel);
+    broadcast(model::MessageType::ChannelMessage, encode(posted.value()), ParticipantId{});
+    counters_.chat_relayed++;
+    if (!author.host) participant_meta_[author.id].chat_messages++;
+    ++revision_;
+    publish();
+}
+
+void HostServer::apply_hub_action(const ChatHub::Member& actor, const ChannelAction& action, Connection* origin) {
+    const auto roster = hub_roster();
+    auto applied = hub_.apply(actor, action, clock_.now_wall_ms(), roster);
+    if (!applied) {
+        if (origin) queue_frame(*origin, model::MessageType::Error, encode(ErrorNotice{applied.error().code, applied.error().message}));
+        if (warnings_.size() < kMaxWarnings && !origin) warnings_.push_back(applied.error());
+        ++revision_;
+        return;
+    }
+    broadcast(model::MessageType::ChannelMessage, encode(applied.value()), ParticipantId{});
+    ++revision_;
+    publish();
+}
+
+void HostServer::handle_channel_post(Connection& connection, const model::Envelope& envelope) {
+    auto post = decode_channel_post(envelope.payload);
+    if (!post) {
+        counters_.invalid_frames++;
+        disconnect(connection, post.error().code, "message de salon invalide", true);
+        return;
+    }
+    // Identité tirée de la connexion authentifiée, jamais du payload.
+    apply_hub_post({connection.participant, connection.guest_name, false}, post.value(), &connection);
+}
+
+void HostServer::handle_channel_action(Connection& connection, const model::Envelope& envelope) {
+    auto action = decode_channel_action(envelope.payload);
+    if (!action) {
+        counters_.invalid_frames++;
+        disconnect(connection, action.error().code, "action de salon invalide", true);
+        return;
+    }
+    apply_hub_action({connection.participant, connection.guest_name, false}, action.value(), &connection);
+}
+
+void HostServer::handle_typing(Connection& connection, const model::Envelope& envelope) {
+    auto notice = decode_typing(envelope.payload);
+    if (!notice) {
+        counters_.invalid_frames++;
+        disconnect(connection, notice.error().code, "notification de saisie invalide", true);
+        return;
+    }
+    const auto now = clock_.now_monotonic_ms();
+    // Débit borné et salon réel : sinon ignoré en silence (éphémère, sans enjeu).
+    if (!hub_.find_channel(notice.value().channel) || !hub_.typing_allowed(connection.participant, now)) return;
+    const TypingNotice relay{notice.value().channel, connection.participant, connection.guest_name};
+    note_typing(typing_, relay, now);
+    broadcast(model::MessageType::Presence, encode(relay), connection.participant);
+    ++revision_;
 }
 
 void HostServer::handle_feedback(Connection& connection, const model::Envelope& envelope) {
@@ -1491,6 +1693,8 @@ void HostServer::disconnect(Connection& connection, ErrorCode code, std::string 
 
 void HostServer::apply_timeouts() {
     const auto now = clock_.now_monotonic_ms();
+    if (prune_typing(typing_, now)) ++revision_;
+    save_history(false);
     for (auto& connection : connections_) {
         switch (connection->phase) {
         case Connection::Phase::AwaitingHello:
@@ -1590,6 +1794,11 @@ void HostServer::publish() {
         snapshot->participants.push_back(std::move(record));
     }
     snapshot->chat = build_chat();
+    snapshot->host_participant = host_participant_;
+    snapshot->channels = hub_.channels();
+    snapshot->channel_messages = hub_.recent(150);
+    snapshot->typing = typing_;
+    snapshot->history_note = history_note_;
     snapshot->feedback.assign(feedback_.begin(), feedback_.end());
     snapshot->events.assign(events_.begin(), events_.end());
     snapshot->warnings = warnings_;

@@ -16,6 +16,10 @@ std::uint32_t max_payload_size(MessageType type) {
     case MessageType::AuthChallenge: return 96; // nonce public de 32 octets.
     case MessageType::AuthProof: return 96;     // preuve HMAC de 32 octets.
     case MessageType::MediaOffer: return 512;   // port, identité, clé PSK, mode.
+    case MessageType::ChannelList: return 8192;     // 32 salons nommés au plus.
+    case MessageType::ChannelMessage: return 32768; // corps 4 Kio + 20 réactions × 64 auteurs.
+    case MessageType::ChannelPost: return 8192;
+    case MessageType::ChannelAction: return 8192;
     }
     return 0;
 }

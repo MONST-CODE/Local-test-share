@@ -74,14 +74,14 @@ rem Explicit project sources. The CLI monitor stays model-free; the desktop
 rem control post and the tests link the session models and the LAN networking.
 set "CORE_SOURCES=engine/core/random.cpp engine/core/digest.cpp engine/core/mac.cpp engine/core/secrets.cpp engine/core/format.cpp engine/diagnostics/audit.cpp engine/discovery/process_tree.cpp engine/discovery/terminal_classifier.cpp engine/discovery/monitor.cpp engine/service_registry/registry.cpp engine/port_allocator/port_allocator.cpp engine/platform/socket.cpp engine/platform/windows/windows_platform.cpp"
 set "MODEL_SOURCES=engine/session/session.cpp engine/messaging/messaging.cpp engine/protocol/envelope.cpp engine/resource_manager/resource.cpp"
-set "NET_SOURCES=engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server.cpp engine/net/guest_client.cpp engine/net/proxy.cpp engine/net/transport.cpp engine/net/transport_tls.cpp"
+set "NET_SOURCES=engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server.cpp engine/net/guest_client.cpp engine/net/proxy.cpp engine/net/transport.cpp engine/net/transport_tls.cpp engine/net/chat_hub.cpp"
 rem Moteur navigateur reel (fabrique WebView2 + repli gere) : poste de commande et tests.
-set "BROWSER_SOURCES=engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp engine/media/jpeg_decoder.cpp engine/share/media_wire.cpp engine/share/share_host.cpp engine/share/share_guest.cpp"
+set "BROWSER_SOURCES=engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp engine/share/media_wire.cpp engine/share/share_host.cpp engine/share/share_guest.cpp"
 rem Design system DevLink : themes.cpp porte les palettes DevDark/DevLight.
 set "UI_SOURCES=app/desktop_ui/design_system/themes.cpp app/desktop_ui/design_system/typography.cpp app/desktop_ui/design_system/window_icon_data.cpp"
 set "IMGUI_SOURCES=imgui.cpp imgui_draw.cpp imgui_tables.cpp imgui_widgets.cpp backends/imgui_impl_sdl3.cpp backends/imgui_impl_sdlrenderer3.cpp"
 set "TEST_SOURCES=tests/unit/test_main.cpp tests/integration/platform_tests.cpp tests/integration/browser_pipeline_tests.cpp tests/integration/share_pipeline_tests.cpp tests/integration/desktop_e2e_tests.cpp"
-set "HEADERS=engine/share/view_mapping.hpp engine/share/share_policy.hpp engine/share/media_wire.hpp engine/share/share_host.hpp engine/share/share_guest.hpp engine/browser/cdp_json.hpp engine/browser/egress_guard.hpp engine/media/jpeg_decoder.hpp engine/browser/browser.hpp engine/browser/remote_frame.hpp engine/media/frame_queue.hpp engine/browser/url_origin.hpp engine/browser/webview2_backend.hpp engine/core/clock.hpp engine/core/digest.hpp engine/core/format.hpp engine/core/mac.hpp engine/core/random.hpp engine/core/result.hpp engine/core/secrets.hpp engine/core/text.hpp engine/core/types.hpp engine/diagnostics/audit.hpp engine/discovery/monitor.hpp engine/discovery/process_tree.hpp engine/discovery/terminal_classifier.hpp engine/messaging/messaging.hpp engine/net/chat.hpp engine/net/discovery.hpp engine/net/guest_client.hpp engine/net/host_server.hpp engine/net/proxy.hpp engine/net/transport.hpp engine/net/wire.hpp engine/platform/connection_pool.hpp engine/platform/native.hpp engine/platform/platform.hpp engine/platform/socket.hpp engine/port_allocator/port_allocator.hpp engine/protocol/envelope.hpp engine/resource_manager/resource.hpp engine/service_registry/registry.hpp engine/session/session.hpp engine/platform/windows/windows_platform.hpp engine/platform/windows/winsock.hpp"
+set "HEADERS=engine/share/view_mapping.hpp engine/share/share_policy.hpp engine/share/media_wire.hpp engine/share/share_host.hpp engine/share/share_guest.hpp engine/browser/cdp_json.hpp engine/browser/egress_guard.hpp engine/media/jpeg_decoder.hpp engine/media/jpeg_codec.hpp engine/browser/browser.hpp engine/browser/remote_frame.hpp engine/media/frame_queue.hpp engine/browser/url_origin.hpp engine/browser/webview2_backend.hpp engine/core/clock.hpp engine/core/digest.hpp engine/core/format.hpp engine/core/mac.hpp engine/core/random.hpp engine/core/result.hpp engine/core/secrets.hpp engine/core/text.hpp engine/core/types.hpp engine/diagnostics/audit.hpp engine/discovery/monitor.hpp engine/discovery/process_tree.hpp engine/discovery/terminal_classifier.hpp engine/messaging/messaging.hpp engine/net/chat.hpp engine/net/chat_hub.hpp engine/net/discovery.hpp engine/net/guest_client.hpp engine/net/host_server.hpp engine/net/proxy.hpp engine/net/transport.hpp engine/net/wire.hpp engine/platform/connection_pool.hpp engine/platform/native.hpp engine/platform/platform.hpp engine/platform/socket.hpp engine/port_allocator/port_allocator.hpp engine/protocol/envelope.hpp engine/resource_manager/resource.hpp engine/service_registry/registry.hpp engine/session/session.hpp engine/platform/windows/windows_platform.hpp engine/platform/windows/winsock.hpp"
 rem En-tetes du poste de commande : ils incluent <imgui.h>, donc leur sonde
 rem d'independance recoit les memes chemins -isystem que sa compilation reelle.
 set "UI_HEADERS=app/desktop_ui/design_system/tokens.hpp app/desktop_ui/design_system/themes.hpp app/desktop_ui/design_system/typography.hpp app/desktop_ui/design_system/icons.hpp app/desktop_ui/design_system/components.hpp app/desktop_ui/design_system/layout.hpp app/desktop_ui/design_system/window_icon_data.hpp"
@@ -229,7 +229,7 @@ goto banner_caption
 echo   %C_B3%%C_BOLD%D E V L I N K%C0%
 :banner_caption
 echo(
-echo   %C_CREAM%%C_BOLD%DevLink %PRODUCT_VERSION%%C0%  %C_DIM%%G_DOT%%C0%  %C_MUTED%build Windows x64%C0%  %C_DIM%%G_DOT%%C0%  %C_MUTED%MSYS2 UCRT64 %G_DOT% clang++%C0%
+echo   %C_CREAM%%C_BOLD%LDEVLINK237 %PRODUCT_VERSION%%C0%  %C_DIM%%G_DOT%%C0%  %C_MUTED%build Windows x64%C0%  %C_DIM%%G_DOT%%C0%  %C_MUTED%MSYS2 UCRT64 %G_DOT% clang++%C0%
 if /I "%ACTION%"=="help" goto banner_rule
 call :relpath LOG_REL "%LOG%"
 set "OP_TEXT=%ACTION%"
@@ -1130,7 +1130,7 @@ set "UI_INCLUDES="
 set "LINK_EXTRA="
 set "LINKED="
 
-call :step "Compilation du moteur DevLink"
+call :step "Compilation du moteur LDEVLINK237"
 call :count_words N_CORE %CORE_SOURCES%
 call :count_words N_MODEL %MODEL_SOURCES%
 call :count_words N_NET %NET_SOURCES%

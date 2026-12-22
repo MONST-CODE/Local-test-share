@@ -66,6 +66,21 @@ struct ResolvedBind {
 };
 Result<ResolvedBind> resolve_bind_address(const IpAddress& configured, IpFamily preferred);
 
+// Keepalive TCP : sans lui, un invité dont le Wi-Fi tombe laisse une connexion
+// « à moitié ouverte » que l'OS ne signale qu'après ~2 h. Avec cette politique,
+// un pair muet est déclaré mort en idle + interval × probes (≈ 30 s sous Linux ;
+// Windows fixe le nombre de sondes à 10 : ≈ 65 s). Le heartbeat applicatif reste
+// la mesure de latence ; le keepalive est le filet du noyau quand l'application
+// est bloquée ou que le canal média n'a pas de heartbeat propre.
+struct KeepAlivePolicy {
+    std::chrono::seconds idle{15};
+    std::chrono::seconds interval{5};
+    std::uint32_t probes = 3;
+};
+// Applique la politique sur un descripteur TCP natif (aussi utilisé par les
+// fabriques de transport, qui manipulent des descripteurs adoptés).
+Result<void> apply_tcp_keepalive(NativeSocket handle, bool enabled, const KeepAlivePolicy& policy);
+
 struct PollEntry {
     NativeSocket socket = kInvalidSocket;
     bool want_read = false;
@@ -100,6 +115,7 @@ public:
     Result<void> set_exclusive_bind(bool enabled);
     Result<void> set_nonblocking(bool enabled);
     Result<void> set_no_delay(bool enabled);
+    Result<void> set_keepalive(bool enabled, const KeepAlivePolicy& policy = KeepAlivePolicy{});
     Result<void> set_broadcast(bool enabled);
     Result<void> set_ipv6_only(bool enabled);
     Result<void> set_receive_buffer(std::uint32_t bytes);

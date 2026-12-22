@@ -1,5 +1,5 @@
 #pragma once
-// DevLink — app/desktop_ui/design_system/icons.hpp
+// LDEVLINK237 — app/desktop_ui/design_system/icons.hpp
 // Système d'icônes VECTORIEL dessiné à l'ImDrawList (mandat §9.5, §17) : net à
 // toutes les échelles d'affichage, aucune police d'icônes externe, aucune
 // dépendance binaire. Chaque glyphe est défini sur une grille 24×24 puis mis à

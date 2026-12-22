@@ -1861,6 +1861,183 @@ void lan_control_wire_never_carries_secrets() {
 }
 #endif
 
+
+// Messagerie de groupe 1.6 de bout en bout : salons, historique à l'arrivée,
+// réponse, mention, réaction, édition, suppression, épinglage, annonces
+// réservées à l'hôte, « en train d'écrire » et salon créé en direct.
+void lan_group_channels_end_to_end() {
+    using namespace plpt::net;
+    SystemClock clock;
+    auto generated = generate_invite_code(); REQUIRE(generated);
+    HostConfig config;
+    config.session_name = "Salons";
+    config.host_name = "Hôte";
+    config.bind_address = IpAddress::loopback(IpFamily::Ipv4);
+    config.max_participants = 4;
+    config.approval_required = false;
+    config.heartbeat_interval_ms = 200;
+    config.invite_code = generated.value();
+    const bool tls = tls13_runtime_available();
+    config.tls_required = tls;
+    HostServer host(clock);
+    auto started = host.start(config); REQUIRE(started);
+    // Message publié AVANT l'arrivée des invités : il doit leur parvenir (historique).
+    CHECK(host.post_channel(kGeneralChannel, "Bienvenue à tous !"));
+    REQUIRE(host.wait_for([](const HostSnapshot& s) { return s.channel_messages.size() == 1; }, 5s));
+
+    auto join = [&](const char* name) {
+        GuestConfig c;
+        c.tls_required = tls;
+        c.address = IpAddress::loopback(IpFamily::Ipv4);
+        c.control_port = started.value();
+        c.guest_name = name;
+        c.invite_code = generated.value();
+        c.heartbeat_interval_ms = 200;
+        return c;
+    };
+    GuestClient alice(clock), bob(clock);
+    REQUIRE(alice.start(join("Alice")));
+    REQUIRE(bob.start(join("Bob")));
+    REQUIRE(alice.wait_for([](const GuestSnapshot& s) { return s.phase == GuestPhase::Connected && s.channels.size() >= 5; }, 5s));
+    REQUIRE(bob.wait_for([](const GuestSnapshot& s) { return s.phase == GuestPhase::Connected && !s.channel_messages.empty(); }, 5s));
+    CHECK_EQ(bob.snapshot()->channel_messages[0].body, std::string("Bienvenue à tous !"));
+
+    std::uint32_t frontend = 0, annonces = 0;
+    for (const auto& c : alice.snapshot()->channels) {
+        if (c.name == "frontend") frontend = c.id;
+        if (c.name == "annonces") { annonces = c.id; CHECK(c.host_only); }
+    }
+    REQUIRE(frontend != 0); REQUIRE(annonces != 0);
+
+    // Alice écrit (indicateur visible chez Bob), puis publie en mentionnant Bob.
+    CHECK(alice.send_typing(frontend));
+    CHECK(bob.wait_for([&](const GuestSnapshot& s) {
+        return std::any_of(s.typing.begin(), s.typing.end(), [&](const TypingEntry& t) { return t.channel == frontend && t.name == "Alice"; });
+    }, 5s));
+    CHECK(alice.post_channel(frontend, "@Bob tu peux regarder le bouton ?"));
+    const auto bob_id = bob.snapshot()->self;
+    std::uint64_t question = 0;
+    REQUIRE(bob.wait_for([&](const GuestSnapshot& s) {
+        for (const auto& m : s.channel_messages)
+            if (m.channel == frontend && !m.mentions.empty() && m.mentions[0] == bob_id) { question = m.id; return true; }
+        return false;
+    }, 5s));
+    // L'indicateur disparaît dès que le message arrive.
+    CHECK(bob.wait_for([&](const GuestSnapshot& s) { return s.typing.empty(); }, 5s));
+
+    // Bob répond (fil) et réagit.
+    CHECK(bob.post_channel(frontend, "Oui, je regarde", question));
+    CHECK(bob.channel_action(ChannelActionKind::ReactAdd, question, "👍"));
+    CHECK(alice.wait_for([&](const GuestSnapshot& s) {
+        bool reply = false, reacted = false;
+        for (const auto& m : s.channel_messages) {
+            if (m.reply_to == question && m.body == "Oui, je regarde") reply = true;
+            if (m.id == question && m.reactions.size() == 1 && m.reactions[0].emoji == "👍" && m.reactions[0].users.size() == 1) reacted = true;
+        }
+        return reply && reacted;
+    }, 5s));
+
+    // Seule Alice modifie son message ; Bob est refusé (erreur visible chez lui).
+    CHECK(bob.channel_action(ChannelActionKind::Edit, question, "piraté"));
+    CHECK(bob.wait_for([](const GuestSnapshot& s) { return s.refusal_revision > 0; }, 5s));
+    CHECK(alice.channel_action(ChannelActionKind::Edit, question, "@Bob tu peux regarder le bouton bleu ?"));
+    CHECK(bob.wait_for([&](const GuestSnapshot& s) {
+        for (const auto& m : s.channel_messages) if (m.id == question) return m.edited_ms != 0 && m.body.find("bleu") != std::string::npos;
+        return false;
+    }, 5s));
+
+    // Annonces : un invité est refusé, l'hôte publie et épingle.
+    CHECK(alice.post_channel(annonces, "je ne devrais pas pouvoir"));
+    CHECK(host.post_channel(annonces, "Démo à 15 h"));
+    std::uint64_t announcement = 0;
+    REQUIRE(alice.wait_for([&](const GuestSnapshot& s) {
+        for (const auto& m : s.channel_messages) {
+            if (m.channel == annonces && m.body == "je ne devrais pas pouvoir") return false;
+            if (m.channel == annonces && m.body == "Démo à 15 h") { announcement = m.id; return true; }
+        }
+        return false;
+    }, 5s));
+    CHECK(host.channel_action(ChannelActionKind::Pin, announcement));
+    CHECK(bob.wait_for([&](const GuestSnapshot& s) {
+        for (const auto& m : s.channel_messages) if (m.id == announcement) return m.pinned;
+        return false;
+    }, 5s));
+
+    // Suppression par l'auteur : corps effacé partout.
+    CHECK(alice.channel_action(ChannelActionKind::Delete, question));
+    CHECK(bob.wait_for([&](const GuestSnapshot& s) {
+        for (const auto& m : s.channel_messages) if (m.id == question) return m.deleted && m.body.empty();
+        return false;
+    }, 5s));
+
+    // Salon créé en direct par l'hôte : visible chez tous.
+    CHECK(host.create_channel("Base de données", "Schéma, migrations", false));
+    CHECK(alice.wait_for([](const GuestSnapshot& s) {
+        return std::any_of(s.channels.begin(), s.channels.end(), [](const ChannelInfo& c) { return c.name == "base-de-données"; });
+    }, 5s));
+    CHECK(host.snapshot()->counters.invalid_frames == 0);
+    alice.stop(); bob.stop(); host.stop();
+}
+
+// Historique des salons : une session l'écrit, la suivante le retrouve et un
+// invité le reçoit à son arrivée. Les messages privés ne sont jamais écrits.
+void lan_channel_history_survives_restart() {
+    using namespace plpt::net;
+    namespace fs = std::filesystem;
+    SystemClock clock;
+    const fs::path dir = fs::temp_directory_path() / ("ldevlink237-hist-" + std::to_string(clock.now_monotonic_ms()));
+    const std::string path = (dir / "salons.ldh").string();
+    const bool tls = tls13_runtime_available();
+    auto generated = generate_invite_code(); REQUIRE(generated);
+    HostConfig config;
+    config.session_name = "Historique";
+    config.host_name = "Hôte";
+    config.bind_address = IpAddress::loopback(IpFamily::Ipv4);
+    config.approval_required = false;
+    config.tls_required = tls;
+    config.invite_code = generated.value();
+    config.history_path = path;
+    {
+        HostServer first(clock);
+        REQUIRE(first.start(config));
+        CHECK(first.snapshot()->history_note.find("nouveau") != std::string::npos);
+        CHECK(first.create_channel("mobile", "Appli Android/iOS", false));
+        CHECK(first.post_channel(kGeneralChannel, "Message d'hier"));
+        REQUIRE(first.wait_for([](const HostSnapshot& s) {
+            return s.channel_messages.size() == 1 && s.channels.size() >= 8; }, 5s));
+        first.stop(); // sauvegarde finale forcée
+    }
+    REQUIRE(fs::exists(path));
+    HostServer second(clock);
+    auto started = second.start(config);
+    REQUIRE(started);
+    CHECK(second.snapshot()->history_note.find("restauré") != std::string::npos);
+    CHECK_EQ(second.snapshot()->channel_messages.size(), 1u);
+    GuestConfig guest_config;
+    guest_config.tls_required = tls;
+    guest_config.address = IpAddress::loopback(IpFamily::Ipv4);
+    guest_config.control_port = started.value();
+    guest_config.guest_name = "Léa";
+    guest_config.invite_code = generated.value();
+    GuestClient lea(clock);
+    REQUIRE(lea.start(guest_config));
+    CHECK(lea.wait_for([](const GuestSnapshot& s) {
+        const bool old = std::any_of(s.channel_messages.begin(), s.channel_messages.end(),
+            [](const ChannelMessage& m) { return m.body == "Message d'hier"; });
+        const bool channel = std::any_of(s.channels.begin(), s.channels.end(),
+            [](const ChannelInfo& c) { return c.name == "mobile"; });
+        return old && channel;
+    }, 5s));
+    // Nouveau message : identifiant postérieur à l'historique.
+    CHECK(lea.post_channel(kGeneralChannel, "Message d'aujourd'hui"));
+    CHECK(second.wait_for([](const HostSnapshot& s) {
+        return s.channel_messages.size() == 2 && s.channel_messages[1].id > s.channel_messages[0].id; }, 5s));
+    lea.stop();
+    second.stop();
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--ipv6") {
         DynamicPortAllocator allocator;
@@ -1875,6 +2052,8 @@ int main(int argc, char** argv) {
 #endif
     CASE(lan_control_plane_host_and_guest); CASE(lan_data_plane_proxy_token_gate);
     CASE(lan_resume_secret_binds_identity);
+    CASE(lan_group_channels_end_to_end);
+    CASE(lan_channel_history_survives_restart);
     CASE(lan_discovery_announce_and_listen);
     CASE(lan_proxy_informational_and_upgrade_responses); CASE(pool_saturation_with_held_open_connections);
     CASE(transport_clear_declares_itself);

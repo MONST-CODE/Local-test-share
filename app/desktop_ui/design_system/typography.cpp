@@ -1,4 +1,4 @@
-// DevLink — app/desktop_ui/design_system/typography.cpp
+// LDEVLINK237 — app/desktop_ui/design_system/typography.cpp
 // Chargement réel des polices et niveaux typographiques (mandat §17).
 //
 // Chaîne de résolution, dans l'ordre :
@@ -54,7 +54,7 @@ bool file_exists(const std::string& path) {
 std::vector<Candidate> ui_candidates() {
     std::vector<Candidate> list;
     // 1. Police embarquée du dépôt (extension documentée, licence dans NOTICE).
-    list.push_back(Candidate{"assets/fonts/ui-regular.ttf", "police embarquée DevLink"});
+    list.push_back(Candidate{"assets/fonts/ui-regular.ttf", "police embarquée LDEVLINK237"});
     // 2. Windows : famille d'interface native.
     const char* system_root = std::getenv("SystemRoot");
     const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
@@ -70,7 +70,7 @@ std::vector<Candidate> ui_candidates() {
 
 std::vector<Candidate> semibold_candidates() {
     std::vector<Candidate> list;
-    list.push_back(Candidate{"assets/fonts/ui-semibold.ttf", "police embarquée DevLink (semibold)"});
+    list.push_back(Candidate{"assets/fonts/ui-semibold.ttf", "police embarquée LDEVLINK237 (semibold)"});
     const char* system_root = std::getenv("SystemRoot");
     const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
     list.push_back(Candidate{win_fonts + "seguisb.ttf", "Segoe UI Semibold"});
@@ -84,10 +84,13 @@ std::vector<Candidate> semibold_candidates() {
 
 std::vector<Candidate> mono_candidates() {
     std::vector<Candidate> list;
-    list.push_back(Candidate{"assets/fonts/ui-mono.ttf", "mono embarquée DevLink"});
+    list.push_back(Candidate{"assets/fonts/ui-mono.ttf", "mono embarquée LDEVLINK237"});
     const char* system_root = std::getenv("SystemRoot");
     const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
-    list.push_back(Candidate{win_fonts + "consolas.ttf", "Consolas"});
+    // Le fichier Windows de Consolas s'appelle consola.ttf (pas consolas.ttf) :
+    // l'ancien nom n'a jamais existé, la police mono n'était jamais chargée.
+    list.push_back(Candidate{win_fonts + "CascadiaMono.ttf", "Cascadia Mono"});
+    list.push_back(Candidate{win_fonts + "consola.ttf", "Consolas"});
     list.push_back(Candidate{"/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", "DejaVu Sans Mono"});
     list.push_back(Candidate{"/usr/share/fonts/dejavu/DejaVuSansMono.ttf", "DejaVu Sans Mono"});
     list.push_back(Candidate{"/usr/share/fonts/TTF/DejaVuSansMono.ttf", "DejaVu Sans Mono"});
@@ -97,6 +100,26 @@ std::vector<Candidate> mono_candidates() {
 
 // Les chemins candidats contiennent des std::string temporaires : on résout
 // d'abord le chemin gagnant, puis on charge. Aucune référence pendante.
+// Police de symboles fusionnée dans le corps (messagerie : réactions ✔ ❤ ★ ☕,
+// actions ↩ ✎ ✖ ⚑). Plan multilingue de base uniquement (ImWchar 16 bits).
+std::vector<Candidate> symbol_candidates() {
+    std::vector<Candidate> list;
+    list.push_back(Candidate{"assets/fonts/ui-symbols.ttf", "symboles embarqués"});
+    const char* system_root = std::getenv("SystemRoot");
+    const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
+    list.push_back(Candidate{win_fonts + "seguisym.ttf", "Segoe UI Symbol"});
+    list.push_back(Candidate{"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "DejaVu Sans"});
+    list.push_back(Candidate{"/usr/share/fonts/truetype/noto/NotoSansSymbols2-Regular.ttf", "Noto Sans Symbols 2"});
+    return list;
+}
+const ImWchar kSymbolRanges[] = {
+    0x2190, 0x21FF, // flèches
+    0x2300, 0x23FF, // techniques
+    0x2500, 0x27BF, // formes, symboles divers, dingbats
+    0x2900, 0x2BFF, // flèches et symboles supplémentaires
+    0x0000,
+};
+
 std::string pick_path(const std::vector<Candidate>& candidates, bool* embedded) {
     for (const auto& candidate : candidates) {
         if (file_exists(candidate.path)) {
@@ -154,6 +177,16 @@ FontStatus load_fonts(float display_scale, const TypographyConfig& config, FontS
         body = io.Fonts->AddFontFromFileTTF(ui_path.c_str(), pixels(config.body), nullptr, kGlyphRanges);
     }
     if (!body) body = io.Fonts->AddFontDefault();
+    // Symboles : fusionnés dans le corps et le petit niveau (réactions, actions).
+    const std::string symbol_path = pick_path(symbol_candidates(), nullptr);
+    const auto merge_symbols = [&](float size) {
+        if (symbol_path.empty()) return;
+        ImFontConfig merge;
+        merge.MergeMode = true;
+        merge.PixelSnapH = true;
+        io.Fonts->AddFontFromFileTTF(symbol_path.c_str(), size, &merge, kSymbolRanges);
+    };
+    if (!ui_path.empty()) merge_symbols(pixels(config.body));
 
     ImFont* semibold = body;
     if (!semibold_path.empty()) {
@@ -174,7 +207,7 @@ FontStatus load_fonts(float display_scale, const TypographyConfig& config, FontS
     if (!ui_path.empty()) {
         if (ImFont* f = io.Fonts->AddFontFromFileTTF(ui_path.c_str(), pixels(config.hero_title), nullptr, kGlyphRanges)) hero = f;
         if (ImFont* f = io.Fonts->AddFontFromFileTTF(ui_path.c_str(), pixels(config.section_title), nullptr, kGlyphRanges)) section = f;
-        if (ImFont* f = io.Fonts->AddFontFromFileTTF(ui_path.c_str(), pixels(config.small), nullptr, kGlyphRanges)) small = f;
+        if (ImFont* f = io.Fonts->AddFontFromFileTTF(ui_path.c_str(), pixels(config.small), nullptr, kGlyphRanges)) { small = f; merge_symbols(pixels(config.small)); }
         if (!semibold_path.empty()) {
             if (ImFont* f = io.Fonts->AddFontFromFileTTF(semibold_path.c_str(), pixels(config.card_title), nullptr, kGlyphRanges)) card = f;
         }

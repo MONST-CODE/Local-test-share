@@ -24,6 +24,7 @@
 #include "../platform/socket.hpp"
 #include "../session/session.hpp"
 #include "chat.hpp"
+#include "chat_hub.hpp"
 #include "transport.hpp"
 #include "wire.hpp"
 
@@ -129,6 +130,12 @@ struct HostSnapshot {
     std::vector<PendingJoin> pending;
     std::vector<SharedServiceRecord> services;
     std::vector<ChatLine> chat;
+    // Messagerie de groupe (1.6) : salons, derniers messages, qui écrit.
+    ParticipantId host_participant{};
+    std::vector<ChannelInfo> channels;
+    std::vector<ChannelMessage> channel_messages; // triés par identifiant
+    std::vector<TypingEntry> typing;
+    std::string history_note;     // état réel de l'historique (restauré, mémoire seule, erreur)
     std::vector<FeedbackEntry> feedback;  // signalements reçus, bornés, plus récent en dernier
     std::vector<std::string> events;
     std::vector<Error> warnings;
@@ -181,6 +188,10 @@ struct HostConfig {
     // Moteur de partage réel (non possédé, doit survivre à stop()). nullptr =
     // plan de contrôle seul, aucune offre média.
     IShareObserver* share = nullptr;
+    // Historique des salons conservé sur ce poste (fichier « LDH1 »). Vide =
+    // mémoire seule : tout disparaît à l'arrêt. Les messages privés ne sont
+    // jamais écrits sur disque.
+    std::string history_path;
 };
 
 class HostServer {
@@ -207,6 +218,13 @@ public:
     bool post_chat(std::string body);
     bool post_direct_message(ParticipantId peer, std::string body);
     bool broadcast_event(std::string text);
+    // Messagerie de groupe (protocole 1.6). L'hôte publie partout, y compris dans
+    // les salons d'annonces, épingle et modère ; il crée et retire des salons.
+    bool post_channel(std::uint32_t channel, std::string body, std::uint64_t reply_to = 0);
+    bool channel_action(ChannelActionKind kind, std::uint64_t message_id, std::string text = {});
+    bool create_channel(std::string name, std::string topic, bool host_only = false);
+    bool remove_channel(std::uint32_t channel);
+    bool send_typing(std::uint32_t channel);
 
     // Attente bornée sur un état réel : tests et interface, jamais de polling actif.
     bool wait_for(const std::function<bool(const HostSnapshot&)>& predicate, std::chrono::milliseconds timeout);
@@ -214,7 +232,8 @@ public:
 
 private:
     struct Connection;
-    enum class CommandKind : std::uint8_t { Approve, Deny, Revoke, SetServices, PostChat, PostDirect, PostEvent, Stop };
+    enum class CommandKind : std::uint8_t { Approve, Deny, Revoke, SetServices, PostChat, PostDirect, PostEvent,
+        PostChannel, ChannelAct, CreateChannel, RemoveChannel, Typing, Stop };
     // Une commande d'interface : type complet obligatoire, la file l'instancie.
     struct Command {
         CommandKind kind = CommandKind::Stop;
@@ -222,6 +241,11 @@ private:
         ParticipantId participant{};
         std::string text;
         std::vector<SharedServiceRecord> services;
+        std::uint32_t channel = 0;        // salons (1.6)
+        std::uint64_t message_id = 0;     // réponse citée ou cible d'une action
+        std::uint8_t action = 0;          // ChannelActionKind
+        std::string extra{};              // sujet d'un nouveau salon
+        bool flag = false;                // salon réservé à l'hôte
     };
     // Identité réseau d'un participant : conservée après déconnexion pour que
     // l'hôte voie encore qui était là, et pour la reconnexion dans le délai de grâce.
@@ -261,6 +285,14 @@ private:
     void handle_feedback(Connection& connection, const model::Envelope& envelope);
     void handle_heartbeat(Connection& connection, const model::Envelope& envelope);
     void handle_bye(Connection& connection, const model::Envelope& envelope);
+    void handle_channel_post(Connection& connection, const model::Envelope& envelope);
+    void handle_channel_action(Connection& connection, const model::Envelope& envelope);
+    void handle_typing(Connection& connection, const model::Envelope& envelope);
+    std::vector<ChatHub::Member> hub_roster() const;
+    void broadcast_channel_list();
+    void send_channel_backlog(Connection& connection);
+    void apply_hub_post(const ChatHub::Member& author, const ChannelPost& post, Connection* origin);
+    void apply_hub_action(const ChatHub::Member& actor, const ChannelAction& action, Connection* origin);
     void admit(Connection& connection);
     void approve_request(std::uint64_t request_id);
     void deny_request(std::uint64_t request_id, const std::string& reason);
@@ -318,6 +350,11 @@ private:
     std::map<ParticipantId, ParticipantMeta> participant_meta_;
     std::map<DirectKey, std::deque<model::ChatMessage>> direct_channels_;
     std::deque<FeedbackEntry> feedback_;  // borné à 200, temporaire (durée de la session)
+    ChatHub hub_;                         // salons de groupe (1.6), autorité de l'hôte
+    std::vector<TypingEntry> typing_;     // « en train d'écrire », purgé à expiration
+    std::string history_note_;
+    std::uint64_t next_history_save_ms_ = 0;
+    void save_history(bool force);
     bool shutdown_done_ = false;     // la fermeture réelle n'a lieu qu'une fois.
     std::uint64_t next_context_ = 1;   // contexte invité unique : jamais celui de l'hôte.
     std::uint64_t heartbeat_token_ = 1;

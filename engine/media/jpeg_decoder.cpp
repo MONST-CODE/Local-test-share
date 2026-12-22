@@ -43,12 +43,20 @@ Result<void> JpegDecoder::decode(std::span<const std::uint8_t> jpeg, std::uint32
     auto fail = [](ErrorCode code, const char* what, HRESULT hr = S_OK) {
         return Result<void>::failure(Error{code, what, "jpeg", static_cast<std::int64_t>(hr)});
     };
-    if (!impl_->factory) return fail(ErrorCode::PlatformError, "fabrique WIC indisponible", impl_->init_error);
     if (jpeg.empty() || jpeg.size() > kMaxCompressedPayloadBytes) return fail(ErrorCode::TooLarge, "frame JPEG hors bornes");
     const auto dims = jpeg_dimensions(jpeg);
     if (!dims || dims->width != expected_width || dims->height != expected_height ||
         expected_width > kMaxFrameWidth || expected_height > kMaxFrameHeight)
         return fail(ErrorCode::ProtocolViolation, "dimensions JPEG incohérentes");
+    if (!impl_->factory) {
+        // WIC absent (Windows N/serveur dépouillé) : codec portable maison.
+        DecodedImage image;
+        if (auto r = decode_jpeg(jpeg, image, JpegDecodeLimits{kMaxFrameWidth, kMaxFrameHeight}); !r) return r;
+        if (image.width != expected_width || image.height != expected_height)
+            return fail(ErrorCode::ProtocolViolation, "taille décodée incohérente");
+        out = std::move(image);
+        return Result<void>::success();
+    }
     ComPtr<IWICStream> stream;
     HRESULT hr = impl_->factory->CreateStream(&stream);
     if (FAILED(hr)) return fail(ErrorCode::PlatformError, "flux WIC impossible", hr);
@@ -81,13 +89,23 @@ Result<void> JpegDecoder::decode(std::span<const std::uint8_t> jpeg, std::uint32
     return Result<void>::success();
 }
 #else
+// Codec portable maison (jpeg_codec.cpp) : aucune bibliothèque tierce.
 struct JpegDecoder::Impl {};
 JpegDecoder::JpegDecoder() = default;
 JpegDecoder::~JpegDecoder() = default;
-bool JpegDecoder::available() { return false; }
-Result<void> JpegDecoder::decode(std::span<const std::uint8_t>, std::uint32_t, std::uint32_t, DecodedImage&) {
-    return Result<void>::failure(Error{ErrorCode::Unsupported,
-        "décodeur JPEG invité non intégré sur cette plateforme (Windows uniquement, ADR-018)", "jpeg"});
+bool JpegDecoder::available() { return true; }
+Result<void> JpegDecoder::decode(std::span<const std::uint8_t> jpeg, std::uint32_t expected_width,
+    std::uint32_t expected_height, DecodedImage& out) {
+    if (jpeg.empty() || jpeg.size() > kMaxCompressedPayloadBytes)
+        return Result<void>::failure(Error{ErrorCode::TooLarge, "frame JPEG hors bornes", "jpeg"});
+    if (expected_width == 0 || expected_height == 0 || expected_width > kMaxFrameWidth || expected_height > kMaxFrameHeight)
+        return Result<void>::failure(Error{ErrorCode::ProtocolViolation, "dimensions JPEG incohérentes", "jpeg"});
+    DecodedImage image;
+    if (auto r = decode_jpeg(jpeg, image, JpegDecodeLimits{expected_width, expected_height}); !r) return r;
+    if (image.width != expected_width || image.height != expected_height)
+        return Result<void>::failure(Error{ErrorCode::ProtocolViolation, "taille décodée incohérente", "jpeg"});
+    out = std::move(image);
+    return Result<void>::success();
 }
 #endif
 

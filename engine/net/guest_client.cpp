@@ -15,6 +15,7 @@ constexpr std::size_t kMaxOutboxBytes = 256 * 1024;
 constexpr std::size_t kMaxEvents = 200;
 constexpr std::size_t kMaxWarnings = 32;
 constexpr std::size_t kChatCapacity = 200;
+constexpr std::size_t kMaxGuestChannelMessages = 4000; // ≈ 32 salons × historique récent
 constexpr std::size_t kMaxReceivePerPoll = 16;
 
 std::string display_host(const IpAddress& address, std::uint16_t port) {
@@ -44,6 +45,7 @@ Result<void> GuestClient::start(GuestConfig config) {
     if (!created) return Result<void>::failure(created.error());
     socket_ = std::move(created).value();
     if (auto delay = socket_.set_no_delay(true); !delay) return Result<void>::failure(delay.error());
+    if (auto alive = socket_.set_keepalive(true); !alive) return Result<void>::failure(alive.error());
 
     state_ = GuestSnapshot{};
     state_.host_address = display_host(config_.address, config_.control_port);
@@ -52,6 +54,7 @@ Result<void> GuestClient::start(GuestConfig config) {
     state_.status_text = "connexion à " + state_.host_address;
     state_.approval_required = true;
     chat_.clear();
+    channel_messages_.clear();
     events_.clear();
     assembler_ = FrameAssembler{};
     outbox_.clear();
@@ -103,6 +106,26 @@ bool GuestClient::post_chat(std::string body) {
     return enqueue(Command{CommandKind::PostChat, ParticipantId{}, std::move(body)});
 }
 
+bool GuestClient::post_channel(std::uint32_t channel, std::string body, std::uint64_t reply_to) {
+    if (channel == 0) return false;
+    Command command{CommandKind::PostChannel, ParticipantId{}, std::move(body)};
+    command.channel = channel;
+    command.message_id = reply_to;
+    return enqueue(std::move(command));
+}
+bool GuestClient::channel_action(ChannelActionKind kind, std::uint64_t message_id, std::string text) {
+    if (message_id == 0) return false;
+    Command command{CommandKind::ChannelAct, ParticipantId{}, std::move(text)};
+    command.action = static_cast<std::uint8_t>(kind);
+    command.message_id = message_id;
+    return enqueue(std::move(command));
+}
+bool GuestClient::send_typing(std::uint32_t channel) {
+    if (channel == 0) return false;
+    Command command{CommandKind::Typing, ParticipantId{}, {}};
+    command.channel = channel;
+    return enqueue(std::move(command));
+}
 bool GuestClient::post_direct_message(ParticipantId peer, std::string body) {
     if (peer.value == 0) return false;
     {
@@ -216,6 +239,24 @@ void GuestClient::run(std::stop_token token) {
                     ++revision_;
                     continue;
                 }
+                if (command.kind == CommandKind::PostChannel) {
+                    auto body = sanitize_chat_body(command.text);
+                    if (!body) { record_warning(body.error()); continue; }
+                    if (!queue_frame(model::MessageType::ChannelPost, encode(ChannelPost{command.channel, command.message_id, body.value()}))) continue;
+                    state_.counters.chat_sent++;
+                    ++revision_;
+                    continue;
+                }
+                if (command.kind == CommandKind::ChannelAct) {
+                    queue_frame(model::MessageType::ChannelAction,
+                        encode(ChannelAction{static_cast<ChannelActionKind>(command.action), command.message_id, command.text}));
+                    continue;
+                }
+                if (command.kind == CommandKind::Typing) {
+                    if (state_.phase == GuestPhase::Connected)
+                        queue_frame(model::MessageType::Presence, encode(TypingNotice{command.channel, state_.self, config_.guest_name}));
+                    continue;
+                }
                 auto body = sanitize_chat_body(command.text);
                 if (!body) { record_warning(body.error()); continue; }
                 ChatText message;
@@ -233,6 +274,7 @@ void GuestClient::run(std::stop_token token) {
         }
         if (!running_.load()) break;
         const auto now = clock_.now_monotonic_ms();
+        if (prune_typing(state_.typing, now)) ++revision_;
         if (state_.phase == GuestPhase::Connected && now >= next_heartbeat_ms_) {
             Heartbeat beat;
             beat.monotonic_ms = now;
@@ -659,6 +701,40 @@ void GuestClient::handle_frame(const model::Envelope& envelope) {
         if (chat.value().system) record_event(chat.value().body);
         return;
     }
+    case model::MessageType::ChannelList: {
+        auto list = decode_channel_list(envelope.payload);
+        if (!list) { state_.counters.invalid_frames++; record_warning(list.error()); return; }
+        state_.channels = std::move(list.value().channels);
+        // Les messages d'un salon retiré disparaissent avec lui.
+        for (auto it = channel_messages_.begin(); it != channel_messages_.end();) {
+            const auto channel = it->second.channel;
+            const bool known = std::any_of(state_.channels.begin(), state_.channels.end(),
+                [&](const ChannelInfo& c) { return c.id == channel; });
+            it = known ? std::next(it) : channel_messages_.erase(it);
+        }
+        ++revision_;
+        return;
+    }
+    case model::MessageType::ChannelMessage: {
+        auto message = decode_channel_message(envelope.payload);
+        if (!message) { state_.counters.invalid_frames++; record_warning(message.error()); return; }
+        const auto id = message.value().id;
+        clear_typing(state_.typing, message.value().sender, message.value().channel);
+        const bool fresh = channel_messages_.find(id) == channel_messages_.end();
+        channel_messages_[id] = std::move(message).value();
+        while (channel_messages_.size() > kMaxGuestChannelMessages) channel_messages_.erase(channel_messages_.begin());
+        if (fresh) state_.counters.chat_received++;
+        ++revision_;
+        return;
+    }
+    case model::MessageType::Presence: {
+        auto notice = decode_typing(envelope.payload);
+        if (!notice) { state_.counters.invalid_frames++; record_warning(notice.error()); return; }
+        if (notice.value().participant == state_.self) return;
+        note_typing(state_.typing, notice.value(), clock_.now_monotonic_ms());
+        ++revision_;
+        return;
+    }
     case model::MessageType::Heartbeat: {
         auto beat = decode_heartbeat(envelope.payload);
         if (!beat) { record_warning(beat.error()); return; }
@@ -681,6 +757,8 @@ void GuestClient::handle_frame(const model::Envelope& envelope) {
         auto notice = decode_error(envelope.payload);
         if (!notice) { record_warning(notice.error()); return; }
         state_.counters.errors++;
+        state_.last_refusal = notice.value().text;
+        ++state_.refusal_revision;
         record_event("refus de l'hôte : " + notice.value().text);
         return;
     }
@@ -815,6 +893,9 @@ void GuestClient::publish() {
     auto snapshot = std::make_shared<GuestSnapshot>(state_);
     snapshot->revision = revision_;
     snapshot->chat.assign(chat_.begin(), chat_.end());
+    snapshot->channel_messages.clear();
+    snapshot->channel_messages.reserve(channel_messages_.size());
+    for (const auto& [id, message] : channel_messages_) { (void)id; snapshot->channel_messages.push_back(message); }
     snapshot->events.assign(events_.begin(), events_.end());
     {
         std::lock_guard<std::mutex> guard(mutex_);

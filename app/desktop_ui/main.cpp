@@ -1,4 +1,4 @@
-// DevLink — app/desktop_ui/main.cpp
+// LDEVLINK237 — app/desktop_ui/main.cpp
 // Poste de commande desktop natif : SDL3 + Dear ImGui.
 //
 // Contrat d'architecture (mandat §12) : l'interface ne possède AUCUN état de
@@ -26,8 +26,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <future>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -40,6 +42,7 @@
 #include "design_system/tokens.hpp"
 #include "design_system/typography.hpp"
 #include "design_system/window_icon_data.hpp"
+#include "messaging_screen.hpp"
 
 #include "engine/browser/browser.hpp"
 #include "engine/browser/webview2_backend.hpp"
@@ -67,11 +70,13 @@ const std::string kWindowTitle =
     std::string(devlink::kProductName) + " - " + std::string(devlink::kProductTagline);
 const std::string kUsage =
     "Usage: devlink-desktop [--smoke-test [--screenshot file.bmp]] [--demo-synthetic-browser]\n"
-    "       devlink-desktop --host <origine[,origine]> [--entry URL] [--mode A|B|C] [--bind IP] [--no-approval]\n"
+    "       devlink-desktop --host <origine[,origine]> [--entry URL] [--mode A|B|C] [--bind IP] [--no-approval] [--keep-history]\n"
     "                       [--print-invite] [--report-fixture] [--exit-when-guests-gone]\n"
     "       devlink-desktop --join <IP> <port> --code <code> [--name nom] [--request-control]\n"
     "                       [--auto-click x,y] [--auto-type texte]\n"
-    "       options communes : [--capture-after secondes fichier.bmp] [--exit-after secondes]\n";
+    "       options communes : [--capture-after secondes fichier.bmp] [--exit-after secondes]\n"
+    "                          [--tab messaging|session|vue|signalements|diagnostics] [--chat-say texte]...\n"
+    "                          [--chat-react symbole]... [--chat-reply texte] [--chat-pin] [--chat-search texte]\n";
 
 // Le moniteur publie des instantanés immuables ; l'interface demande un
 // rafraîchissement périodique au lieu de bloquer sur wait_for_revision()
@@ -334,13 +339,14 @@ struct AppState {
     std::vector<std::string> guest_errors;
 
     // Formulaires hote
-    char session_name[64] = "Session DevLink";
+    char session_name[64] = "Session LDEVLINK237";
     char host_name[64] = "hote";
-    char bind_address[64] = "";      // vide = DevLink choisit (LAN reel sinon boucle locale)
+    char bind_address[64] = "";      // vide = LDEVLINK237 choisit (LAN reel sinon boucle locale)
     char allowed_origins[256] = "";  // allowlist du navigateur distant
     char entry_url[256] = "";        // vide = premiere origine autorisee
     int max_participants = static_cast<int>(plpt::share::kDefaultShareGuests);
     bool approval_required = true;
+    bool keep_history = true;        // historique des salons conservé sur ce poste
     ParticipationMode mode = ParticipationMode::Collaborative;
 
     // Formulaires invite
@@ -349,10 +355,11 @@ struct AppState {
     char guest_address[64] = "127.0.0.1";
     int guest_port = 0;
 
-    char chat_input[512] = "";
-    // Destinataire du prochain message : 0 = canal general, sinon un participant
-    // publie par le moteur (jamais un identifiant saisi a la main).
-    std::uint64_t chat_recipient = 0;
+    // Messagerie de groupe (1.6) : état d'écran et modèle mis en cache par révision.
+    devlink::ui::chat::UiState chat_ui;
+    devlink::ui::chat::Model chat_model;
+    std::uint64_t chat_model_revision = ~0ull;
+    bool chat_model_host = false;
 
     // Signalement d'anomalie (invite -> hote, protocole 1.5). Bornes identiques a
     // celles du moteur : kMaxFeedbackBytes (2048) et kMaxFeedbackContextBytes (256).
@@ -372,6 +379,24 @@ struct AppState {
         return !toast.empty() && std::chrono::steady_clock::now() < toast_expiry;
     }
 };
+
+// Fichier d'historique des salons d'une session : dossier de données de
+// l'utilisateur (jamais le dépôt partagé), un fichier par nom de session.
+std::string history_file_for(const char* session_name) {
+    namespace fs = std::filesystem;
+    fs::path base;
+#ifdef _WIN32
+    if (const char* local = std::getenv("LOCALAPPDATA"); local && *local) base = fs::path(local) / "LDEVLINK237";
+#else
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) base = fs::path(xdg) / "ldevlink237";
+    else if (const char* home = std::getenv("HOME"); home && *home) base = fs::path(home) / ".local" / "share" / "ldevlink237";
+#endif
+    if (base.empty()) base = fs::temp_directory_path() / "LDEVLINK237";
+    auto slug = plpt::net::normalize_channel_name(session_name ? session_name : "");
+    const std::string name = slug ? slug.value() : std::string("session");
+    const auto u8 = (base / "historique").u8string() + u8"/" + std::u8string(name.begin(), name.end()) + u8".ldh";
+    return std::string(u8.begin(), u8.end());
+}
 
 // Allowlist stricte : les origines saisies, separees par des virgules. Une liste
 // vide n'autorise rien.
@@ -461,6 +486,7 @@ bool start_host_session(AppState& state) {
     config.max_participants = share_config.max_guests;
     config.approval_required = state.approval_required;
     config.invite_code = code.value();
+    if (state.keep_history) config.history_path = history_file_for(state.session_name);
     config.tls_required = true; // jamais de repli clair (ADR-016/017)
 
     state.share = std::make_unique<plpt::share::ShareHost>(std::make_unique<plpt::browser::WebView2Backend>());
@@ -955,13 +981,30 @@ void render_share_setup(AppState& state) {
         text_section_title("1. Parametres de session");
         ImGui::InputText("Nom de la session", state.session_name, sizeof(state.session_name));
         ImGui::InputText("Nom de l'hote", state.host_name, sizeof(state.host_name));
-        ImGui::InputText("Adresse d'ecoute (vide = DevLink choisit)", state.bind_address, sizeof(state.bind_address));
+        ImGui::InputText("Adresse d'ecoute (vide = LDEVLINK237 choisit)", state.bind_address, sizeof(state.bind_address));
         text_disabled_label("Jamais toutes les interfaces par defaut : une interface privee LAN "
                             "reellement presente, sinon la boucle locale, avec la raison affichee.");
         ImGui::SliderInt("Capacite cible d'invites", &state.max_participants, 1,
             static_cast<int>(plpt::share::kMaxShareGuests));
-        text_disabled_label("Admission adaptative : DevLink suspend les nouvelles arrivees si un flux media est reellement sature.");
+        text_disabled_label("Admission adaptative : LDEVLINK237 suspend les nouvelles arrivees si un flux media est reellement sature.");
         ImGui::Checkbox("Exiger l'approbation explicite de chaque invite", &state.approval_required);
+        ImGui::Checkbox("Conserver l'historique des salons sur ce poste", &state.keep_history);
+        {
+            const std::string history = history_file_for(state.session_name);
+            text_disabled_label(state.keep_history
+                ? "Retrouvé à la prochaine session du même nom. Messages privés jamais écrits. Fichier : " + history
+                : "Mémoire seule : tout est effacé à l'arrêt de la session.");
+            std::error_code ec;
+            const auto file = std::filesystem::path(std::u8string(history.begin(), history.end()));
+            if (std::filesystem::exists(file, ec)) {
+                if (state.host_running) {
+                    text_disabled_label("Historique en cours d'utilisation : effaçable après l'arrêt de la session.");
+                } else if (button_secondary("Effacer l'historique de cette session")) {
+                    auto erased = plpt::net::erase_history_file(history);
+                    state.notify(erased ? "Historique effacé de ce poste" : "Effacement impossible : " + erased.error().message);
+                }
+            }
+        }
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -987,7 +1030,7 @@ void render_share_setup(AppState& state) {
             state.allowed_origins, sizeof(state.allowed_origins));
         text_disabled_label("Allowlist stricte : file:, javascript:, data:, les redirections et les "
                             "hotes:ports non listes sont refuses ; le navigateur ne sort que par la garde "
-                            "reseau DevLink (aucun autre port local, ni base de donnees, ni Docker).");
+                            "reseau LDEVLINK237 (aucun autre port local, ni base de donnees, ni Docker).");
         ImGui::InputText("URL d'entree (vide = premiere origine)", state.entry_url, sizeof(state.entry_url));
 
         ImGui::Spacing();
@@ -1172,7 +1215,8 @@ void render_active_session(AppState& state) {
                                                                     : ParticipationMode::Observation;
             ImGui::Text("Mode appliqué :");
             ImGui::SameLine();
-            text_code(mode_label(shown));
+            // Libellé, pas du code : police d'interface en couleur d'accent.
+            ImGui::TextColored(devlink::ui::theme_colors().accent_light, "%s", mode_label(shown));
         }
         ImGui::Spacing();
         ImGui::Text("Code d'invitation :");
@@ -1938,143 +1982,105 @@ void render_guest_join(AppState& state) {
 
 // Destinataire possible d'un message prive : toujours un participant publie par
 // le moteur (hote ou invite), jamais un identifiant saisi.
-struct ChatRecipient {
-    std::uint64_t id = 0;
-    std::string label;
-};
+// Modèle de messagerie reconstruit uniquement quand l'instantané du moteur change.
+void refresh_chat_model(AppState& state) {
+    namespace chat = devlink::ui::chat;
+    const bool host_side = state.host_mode && state.host_running && state.host;
+    const bool guest_side = !host_side && state.guest_running && state.guest;
+    if (!host_side && !guest_side) {
+        if (state.chat_model.available) state.chat_model = chat::Model{};
+        state.chat_model_revision = ~0ull;
+        return;
+    }
+    if (host_side) {
+        auto snapshot = state.host->snapshot();
+        if (!snapshot) return;
+        if (state.chat_model_host && snapshot->revision == state.chat_model_revision) return;
+        chat::Model m;
+        m.available = true;
+        m.host_side = true;
+        m.self = snapshot->host_participant.value;
+        m.revision = snapshot->revision;
+        m.self_name = snapshot->host_name;
+        m.session_name = snapshot->session_name;
+        m.history_note = snapshot->history_note;
+        m.channels = snapshot->channels;
+        m.messages = snapshot->channel_messages;
+        m.typing = snapshot->typing;
+        for (const auto& line : snapshot->chat) if (line.direct) m.legacy.push_back(line);
+        m.members.push_back({m.self, snapshot->host_name, true, true, true});
+        for (const auto& p : snapshot->participants)
+            m.members.push_back({p.id.value, p.name, p.state == plpt::model::ParticipantState::Connected ||
+                p.state == plpt::model::ParticipantState::Idle, false, false});
+        state.chat_model = std::move(m);
+        state.chat_model_revision = snapshot->revision;
+        state.chat_model_host = true;
+        return;
+    }
+    auto snapshot = state.guest->snapshot();
+    if (!snapshot) return;
+    if (!state.chat_model_host && snapshot->revision == state.chat_model_revision) return;
+    chat::Model m;
+    m.available = snapshot->phase == plpt::net::GuestPhase::Connected;
+    m.host_side = false;
+    m.self = snapshot->self.value;
+    m.revision = snapshot->revision;
+    m.session_name = snapshot->session_name;
+    m.channels = snapshot->channels;
+    m.messages = snapshot->channel_messages;
+    m.typing = snapshot->typing;
+    m.legacy = snapshot->chat;
+    if (snapshot->host_participant.value != 0)
+        m.members.push_back({snapshot->host_participant.value, snapshot->host_name, true, true, false});
+    for (const auto& peer : snapshot->peers) {
+        if (peer.id.value == snapshot->host_participant.value) continue;
+        if (peer.self) m.self_name = peer.name;
+        m.members.push_back({peer.id.value, peer.name, peer.self || peer.state == plpt::model::ParticipantState::Connected ||
+            peer.state == plpt::model::ParticipantState::Idle, false, peer.self});
+    }
+    if (m.self_name.empty()) m.self_name = state.guest_name;
+    // Refus de l'hôte (débit, permission) : montré une fois, au moment où il arrive.
+    static std::uint64_t seen_refusal = 0;
+    if (snapshot->refusal_revision != seen_refusal) {
+        seen_refusal = snapshot->refusal_revision;
+        if (!snapshot->last_refusal.empty()) state.notify("Refusé par l'hôte : " + snapshot->last_refusal);
+    }
+    state.chat_model = std::move(m);
+    state.chat_model_revision = snapshot->revision;
+    state.chat_model_host = false;
+}
 
-// Nom affichable d'un participant de la session, d'apres l'instantane du moteur.
-std::string participant_name(const std::vector<ChatRecipient>& known, std::uint64_t id, const std::string& fallback) {
-    for (const auto& entry : known)
-        if (entry.id == id) return entry.label;
-    return fallback;
+devlink::ui::chat::Actions chat_actions(AppState& state) {
+    devlink::ui::chat::Actions a;
+    const bool host_side = state.host_mode && state.host_running && state.host;
+    plpt::net::HostServer* host = host_side ? state.host.get() : nullptr;
+    plpt::net::GuestClient* guest = !host_side && state.guest_running ? state.guest.get() : nullptr;
+    a.notify = [&state](std::string text) { state.notify(std::move(text)); };
+    if (host) {
+        a.post_channel = [host](std::uint32_t c, std::string b, std::uint64_t r) { return host->post_channel(c, std::move(b), r); };
+        a.act = [host](plpt::net::ChannelActionKind k, std::uint64_t id, std::string t) { return host->channel_action(k, id, std::move(t)); };
+        a.typing = [host](std::uint32_t c) { return host->send_typing(c); };
+        a.post_direct = [host](std::uint64_t to, std::string b) { return host->post_direct_message(plpt::ParticipantId{to}, std::move(b)); };
+        a.create_channel = [host](std::string n, std::string t, bool only) { return host->create_channel(std::move(n), std::move(t), only); };
+    } else if (guest) {
+        a.post_channel = [guest](std::uint32_t c, std::string b, std::uint64_t r) { return guest->post_channel(c, std::move(b), r); };
+        a.act = [guest](plpt::net::ChannelActionKind k, std::uint64_t id, std::string t) { return guest->channel_action(k, id, std::move(t)); };
+        a.typing = [guest](std::uint32_t c) { return guest->send_typing(c); };
+        a.post_direct = [guest](std::uint64_t to, std::string b) { return guest->post_direct_message(plpt::ParticipantId{to}, std::move(b)); };
+    }
+    return a;
 }
 
 void render_messaging(AppState& state) {
     using namespace devlink::ui;
-    const auto& colors = theme_colors();
-
-    text_section_title("Messagerie de session");
-    text_muted("Le chat passe par le moteur : l'hôte est l'autorité (quotas, messages "
-               "privés, visibilité). Rien n'est fabriqué localement. Conformément au "
-               "§13.3, l'hôte peut lire les messages privés : ils ne sont pas chiffrés "
-               "de bout en bout entre invités.");
-    ImGui::Spacing();
-
-    const bool host_side = state.host_mode && state.host_running && state.host;
-    const bool guest_side = !host_side && state.guest_running && state.guest;
-    if (!host_side && !guest_side) {
+    if (!state.chat_model.available) {
+        text_section_title("Messagerie d'équipe");
         empty_state("Aucune session connectée",
-            "La messagerie n'existe que pendant une session hôte active ou une connexion invitée admise.");
+            "Les salons (#général, #frontend, #backend, #bugs…), les réactions, les mentions et les messages "
+            "privés s'ouvrent dès que vous hébergez une session ou qu'un hôte vous admet.");
         return;
     }
-
-    std::vector<plpt::net::ChatLine> lines;
-    std::vector<ChatRecipient> recipients;   // destinataires privés possibles
-    std::vector<ChatRecipient> everyone;     // pour nommer les destinataires affichés
-    std::uint64_t self_id = 0;
-    if (host_side) {
-        if (auto snapshot = state.host->snapshot()) {
-            lines = snapshot->chat;
-            for (const auto& participant : snapshot->participants) {
-                if (participant.state != plpt::model::ParticipantState::Connected) continue;
-                recipients.push_back({participant.id.value, participant.name});
-            }
-            everyone = recipients;
-        }
-    } else if (auto snapshot = state.guest->snapshot()) {
-        lines = snapshot->chat;
-        self_id = snapshot->self.value;
-        if (snapshot->host_participant.value != 0)
-            recipients.push_back({snapshot->host_participant.value, snapshot->host_name + " (hôte)"});
-        for (const auto& peer : snapshot->peers) {
-            if (peer.self) { everyone.push_back({peer.id.value, peer.name + " (vous)"}); continue; }
-            if (peer.state != plpt::model::ParticipantState::Connected) continue;
-            recipients.push_back({peer.id.value, peer.name});
-        }
-        everyone.insert(everyone.end(), recipients.begin(), recipients.end());
-    }
-
-    // Un destinataire parti n'est plus proposé : retour au canal général, signalé.
-    if (state.chat_recipient != 0 &&
-        std::none_of(recipients.begin(), recipients.end(),
-            [&](const ChatRecipient& r) { return r.id == state.chat_recipient; })) {
-        state.chat_recipient = 0;
-        state.notify("Le destinataire privé a quitté la session : retour au canal général");
-    }
-
-    if (card_begin("##chat_feed", ImVec2(pane_width(0.7f, 520.0f), 340.0f))) {
-        if (lines.empty()) {
-            text_muted("Aucun message relayé par le moteur pour l'instant.");
-        } else {
-            for (const auto& line : lines) {
-                if (line.system) {
-                    status_pill("ÉVÉNEMENT", colors.status_info);
-                    ImGui::SameLine();
-                    text_muted(line.body);
-                    continue;
-                }
-                std::string who = line.sender_name;
-                if (line.direct) {
-                    // Sens réel de l'échange : « A → B », B lu dans l'instantané.
-                    const std::string to = line.recipient.value == self_id && self_id != 0
-                        ? std::string("vous")
-                        : participant_name(everyone, line.recipient.value, "destinataire");
-                    who = "(privé) " + line.sender_name + " → " + to;
-                }
-                ImGui::TextColored(line.direct ? colors.status_warning : colors.accent_light, "%s", who.c_str());
-                ImGui::SameLine();
-                ImGui::TextWrapped("%s", line.body.c_str());
-            }
-            // Suit le dernier message tant que l'utilisateur n'a pas remonté le fil.
-            if (ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - 4.0f) ImGui::SetScrollHereY(1.0f);
-        }
-    }
-    card_end();
-
-    ImGui::Spacing();
-    const std::string current = state.chat_recipient == 0
-        ? std::string("Canal général")
-        : "Privé : " + participant_name(recipients, state.chat_recipient, "?");
-    ImGui::PushItemWidth(pane_width(0.22f, 200.0f));
-    if (ImGui::BeginCombo("##chat_recipient", current.c_str())) {
-        if (ImGui::Selectable("Canal général", state.chat_recipient == 0)) state.chat_recipient = 0;
-        for (const auto& recipient : recipients) {
-            const std::string label = "Privé : " + recipient.label + "##dm" + std::to_string(recipient.id);
-            if (ImGui::Selectable(label.c_str(), state.chat_recipient == recipient.id)) state.chat_recipient = recipient.id;
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::PopItemWidth();
-    ImGui::SameLine();
-    ImGui::PushItemWidth(pane_width(0.42f, 320.0f));
-    const bool entered = ImGui::InputTextWithHint("##chat_input",
-        state.chat_recipient == 0 ? "Message à toute la session" : "Message privé",
-        state.chat_input, sizeof(state.chat_input), ImGuiInputTextFlags_EnterReturnsTrue);
-    ImGui::PopItemWidth();
-    ImGui::SameLine();
-    if (button_primary("Envoyer", ImVec2(130, 32)) || entered) {
-        if (state.chat_input[0] == '\0') {
-            state.notify("Message vide : rien n'est envoyé");
-        } else {
-            const plpt::ParticipantId to{state.chat_recipient};
-            bool queued = false;
-            if (state.chat_recipient == 0) {
-                queued = host_side ? state.host->post_chat(state.chat_input) : state.guest->post_chat(state.chat_input);
-            } else {
-                queued = host_side ? state.host->post_direct_message(to, state.chat_input)
-                                   : state.guest->post_direct_message(to, state.chat_input);
-            }
-            if (queued) {
-                state.chat_input[0] = '\0';
-                state.notify(state.chat_recipient == 0 ? "Message transmis au moteur de session"
-                                                       : "Message privé transmis au moteur de session");
-            } else {
-                state.notify("Envoi refusé par le moteur (quota, destinataire absent, session fermée ou file pleine)");
-            }
-        }
-        ImGui::SetKeyboardFocusHere(-1);
-    }
+    chat::render(state.chat_ui, state.chat_model, chat_actions(state));
 }
 
 // Couleur d'une gravité : le sens est aussi porté par le libellé (jamais la
@@ -2402,7 +2408,14 @@ void render_navigation(AppState& state) {
     bool requested_open = false;
     const auto push_tab = [&](MainNavigationTab tab) {
         const ImGuiTabItemFlags flags = (pending && tab == state.tab) ? ImGuiTabItemFlags_SetSelected : 0;
-        if (ImGui::BeginTabItem(devlink::ui::nav_label(tab), nullptr, flags)) {
+        // Messagerie : compteur de non-lus dans le libellé ; « ### » garde un
+        // identifiant d'onglet stable quand le nombre change.
+        std::string label = devlink::ui::nav_label(tab);
+        if (tab == MainNavigationTab::Messaging && state.chat_ui.total_unread > 0)
+            label += " (" + std::to_string(std::min<std::size_t>(state.chat_ui.total_unread, 99)) + ")" +
+                (state.chat_ui.total_mentions > 0 ? " \xE2\x80\xA2" : "");
+        label += "###tab" + std::to_string(static_cast<int>(tab));
+        if (ImGui::BeginTabItem(label.c_str(), nullptr, flags)) {
             if (!pending) chosen = tab;
             if (tab == state.tab) requested_open = true;
             ImGui::EndTabItem();
@@ -2485,6 +2498,17 @@ struct Qualification {
     bool requested = false;
     std::vector<std::pair<float, float>> clicks; // points normalises, dans l'ordre
     std::string type_text;
+    // messagerie : messages publiés dans #général une fois la session prête
+    std::vector<std::string> chat_say;
+    std::vector<std::string> chat_react;  // réactions au dernier message d'autrui
+    std::string chat_reply;               // réponse au dernier message d'autrui
+    bool chat_pin = false;                // l'hôte épingle son premier message
+    std::string chat_search;              // ouvre la recherche préremplie
+    bool chat_actions_done = false;
+    std::optional<MainNavigationTab> tab; // onglet imposé une fois la session prête
+    double tab_ready_s = -1.0;            // instant où la messagerie est devenue disponible
+    std::size_t chat_said = 0;
+    double chat_next_s = 0.0;
     std::size_t input_step = 0;   // 3 etapes par clic (mouvement, appui, relache) puis le texte
     int input_wait_frames = 0;
     // commun
@@ -2537,6 +2561,49 @@ void push_mouse(SDL_Window* window, const plpt::share::ViewRect& rect, float nx,
 std::string qualification_text_storage; // vit jusqu'au traitement de l'evenement pousse
 
 void qualification_tick(Qualification& q, AppState& app, const plpt::share::ViewRect& guest_rect, bool& running) {
+    // Messages de qualification : un par seconde, dans #général, dès que la
+    // messagerie est réellement disponible (hôte actif ou invité admis).
+    // Le lancement de session bascule d'office d'onglet : l'onglet demandé est
+    // réappliqué une seule fois, quand la messagerie est réellement disponible.
+    if (q.tab && app.chat_model.available && !app.host_launching) {
+        if (q.tab_ready_s < 0) q.tab_ready_s = q.elapsed();
+        // Le flux média arrive juste après l'admission et rebascule l'invité :
+        // l'onglet demandé est maintenu pendant 3 s, puis l'utilisateur est libre.
+        if (q.elapsed() - q.tab_ready_s < 3.0) app.tab = *q.tab;
+    }
+    if (q.chat_said < q.chat_say.size() && app.chat_model.available && q.elapsed() >= q.chat_next_s) {
+        const auto actions = chat_actions(app);
+        if (actions.post_channel && actions.post_channel(plpt::net::kGeneralChannel, q.chat_say[q.chat_said], 0)) {
+            ++q.chat_said;
+            q.chat_next_s = q.elapsed() + 1.0;
+        }
+    }
+    // Actions de qualification sur des messages RÉELS reçus du moteur, une fois
+    // nos propres messages publiés et au moins un message d'autrui présent.
+    if (!q.chat_actions_done && q.chat_said == q.chat_say.size() && app.chat_model.available &&
+        q.elapsed() >= q.chat_next_s && (!q.chat_react.empty() || !q.chat_reply.empty() || q.chat_pin)) {
+        const auto& m = app.chat_model;
+        const plpt::net::ChannelMessage* others = nullptr;
+        const plpt::net::ChannelMessage* mine = nullptr;
+        for (const auto& msg : m.messages) {
+            if (msg.deleted) continue;
+            if (msg.sender.value != m.self) others = &msg;
+            else if (!mine) mine = &msg;
+        }
+        const auto actions = chat_actions(app);
+        const bool ready = (!q.chat_pin || mine) && ((q.chat_react.empty() && q.chat_reply.empty()) || others);
+        if (ready && actions.act && actions.post_channel) {
+            for (const auto& emoji : q.chat_react) actions.act(plpt::net::ChannelActionKind::ReactAdd, others->id, emoji);
+            if (!q.chat_reply.empty()) actions.post_channel(others->channel, q.chat_reply, others->id);
+            if (q.chat_pin && mine) actions.act(plpt::net::ChannelActionKind::Pin, mine->id, {});
+            q.chat_actions_done = true;
+        }
+    }
+    if (!q.chat_search.empty() && q.chat_actions_done && app.tab == MainNavigationTab::Messaging && q.elapsed() >= q.chat_next_s + 4.0) {
+        std::snprintf(app.chat_ui.search, sizeof(app.chat_ui.search), "%s", q.chat_search.c_str());
+        app.chat_ui.open_search = true;
+        q.chat_search.clear();
+    }
     if (q.host && q.announced_active == false && app.host_running && app.host && app.share) {
         auto view = app.host->snapshot();
         const auto share = app.share->snapshot();
@@ -2658,7 +2725,9 @@ int main(int argc, char** argv) {
     std::string q_origins, q_entry, q_bind, q_join_ip, q_code, q_name;
     int q_join_port = 0;
     char q_mode = 'B';
+    std::optional<MainNavigationTab> q_tab;
     bool q_no_approval = false;
+    bool q_keep_history = false;     // qualification : mémoire seule par défaut
     const auto usage_error = [&]() {
         std::fprintf(stderr, "%.*s", static_cast<int>(kUsage.size()), kUsage.data());
         return 2;
@@ -2683,6 +2752,8 @@ int main(int argc, char** argv) {
             q_mode = m[0];
         } else if (argument == "--bind" && index + 1 < argc) {
             q_bind = argv[++index];
+        } else if (argument == "--keep-history") {
+            q_keep_history = true;
         } else if (argument == "--no-approval") {
             q_no_approval = true;
         } else if (argument == "--print-invite") {
@@ -2705,6 +2776,24 @@ int main(int argc, char** argv) {
             float cx = 0.0f, cy = 0.0f;
             if (!parse_unit_pair(argv[++index], cx, cy)) return usage_error();
             q.clicks.emplace_back(cx, cy);
+        } else if (argument == "--chat-react" && index + 1 < argc) {
+            q.chat_react.emplace_back(argv[++index]);
+        } else if (argument == "--chat-reply" && index + 1 < argc) {
+            q.chat_reply = argv[++index];
+        } else if (argument == "--chat-search" && index + 1 < argc) {
+            q.chat_search = argv[++index];
+        } else if (argument == "--chat-pin") {
+            q.chat_pin = true;
+        } else if (argument == "--chat-say" && index + 1 < argc) {
+            q.chat_say.emplace_back(argv[++index]);
+        } else if (argument == "--tab" && index + 1 < argc) {
+            const std::string_view t(argv[++index]);
+            if (t == "messaging") q_tab = MainNavigationTab::Messaging;
+            else if (t == "session") q_tab = MainNavigationTab::ActiveSession;
+            else if (t == "vue") q_tab = MainNavigationTab::SharedView;
+            else if (t == "signalements") q_tab = MainNavigationTab::Feedback;
+            else if (t == "diagnostics") q_tab = MainNavigationTab::Diagnostics;
+            else return usage_error();
         } else if (argument == "--auto-type" && index + 1 < argc) {
             q.type_text = argv[++index];
         } else if (argument == "--capture-after" && index + 2 < argc) {
@@ -2827,6 +2916,8 @@ int main(int argc, char** argv) {
         app.mode = q_mode == 'A' ? ParticipationMode::Independent
             : q_mode == 'C' ? ParticipationMode::Observation : ParticipationMode::Collaborative;
         app.approval_required = !q_no_approval;
+        // Une session de qualification n'écrit rien sur le poste sans demande explicite.
+        app.keep_history = q_keep_history;
         if (!start_host_session(app)) {
             for (const auto& e : app.host_errors) std::printf("devlink-host: error %s\n", e.c_str());
             return 1;
@@ -2844,6 +2935,8 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+
+    if (q_tab) { app.tab = *q_tab; q.tab = q_tab; }
 
     bool running = true;
     int smoke_frames = 0;
@@ -2901,6 +2994,8 @@ int main(int argc, char** argv) {
         }
         poll_host_launch(app);
         tick_guest_media(app);
+        refresh_chat_model(app);
+        devlink::ui::chat::watch(app.chat_ui, app.chat_model, chat_actions(app), app.tab == MainNavigationTab::Messaging);
         // La capture clavier ne survit pas a un changement d'ecran.
         if (app.remote_capture && (app.tab != MainNavigationTab::SharedView || app.host_mode)) release_remote_capture(app);
 
@@ -2911,7 +3006,7 @@ int main(int argc, char** argv) {
         ImGui::SetNextWindowSize(ImVec2(static_cast<float>(width), static_cast<float>(height)));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::Begin("##DevLinkRoot", nullptr,
+        ImGui::Begin("##LDEVLINK237Root", nullptr,
             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
         ImGui::PopStyleVar(2);

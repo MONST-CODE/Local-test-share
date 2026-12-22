@@ -3,10 +3,13 @@
 // Détails socket partagés par les deux fabriques de transport (clair et TLS).
 // En-tête INTERNE : il n'expose aucun contrat public, seulement des primitives
 // système minces et honnêtes (errno/WSAGetLastError remontés tels quels).
+#include <chrono>
 #include <cstdint>
 #include <string>
+#include <utility>
 
 #include "../core/result.hpp"
+#include "../platform/socket.hpp"
 
 #ifdef _WIN32
 #include "../platform/windows/winsock.hpp"
@@ -16,6 +19,7 @@
 #include <cstring>
 #include <fcntl.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -94,76 +98,78 @@ inline void close_socket(socket_t fd) {
 #endif
 }
 
-// Écoute TCP IPv4 sur `bind_address` (port 0 = éphémère, port réel rendu via
-// *out_port). Aucune option magique : pas de SO_REUSEADDR, un port encore en
-// TIME_WAIT doit échouer visiblement plutôt que se cacher.
-inline Result<socket_t> make_tcp_listener(const std::string& bind_address, std::uint16_t* out_port) {
-#ifdef _WIN32
-    if (::plpt::windows::ensure_winsock() != 0) {
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, "WSAStartup a echoue", "transport", 0});
-    }
-#endif
-    const socket_t fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == kInvalidSocket) {
+// Délai maximal d'établissement TCP des fabriques : sans lui, un hôte LAN
+// éteint bloque connect() ~21 s sous Windows (3 SYN) et jusqu'à 2 min sous Linux.
+inline constexpr std::uint32_t kTransportConnectTimeoutMs = 5000;
+// File d'attente du listener : 8 suffisait à un invité, pas à cinq invités qui
+// rejoignent en même temps leur canal de contrôle et leur canal média.
+inline constexpr int kTransportListenBacklog = 64;
+
+// Options de canal communes aux deux fabriques : latence d'entrée minimale
+// (Nagle coupé : un clic souris ne doit pas attendre l'ACK précédent) et
+// détection noyau des pairs disparus (keepalive). Échec = erreur visible.
+inline Result<void> tune_stream_socket(socket_t fd) {
+    const int on = 1;
+    if (::setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof(on)) != 0) {
         const int code = socket_error();
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, socket_error_text(code), "socket", code});
+        return Result<void>::failure(Error{ErrorCode::PlatformError, socket_error_text(code), "TCP_NODELAY", code});
     }
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_port = 0;
-    if (::inet_pton(AF_INET, bind_address.c_str(), &address.sin_addr) != 1) {
-        close_socket(fd);
-        return Result<socket_t>::failure(Error{ErrorCode::InvalidArgument, "adresse de lien invalide : " + bind_address, "transport", 0});
-    }
-    if (::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)) != 0) {
-        const int code = socket_error();
-        close_socket(fd);
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, socket_error_text(code), "bind " + bind_address, code});
-    }
-    if (::listen(fd, 8) != 0) {
-        const int code = socket_error();
-        close_socket(fd);
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, socket_error_text(code), "listen", code});
-    }
-    sockaddr_in bound{};
-#ifdef _WIN32
-    int bound_len = sizeof(bound);
-#else
-    socklen_t bound_len = sizeof(bound);
-#endif
-    if (::getsockname(fd, reinterpret_cast<sockaddr*>(&bound), &bound_len) != 0) {
-        const int code = socket_error();
-        close_socket(fd);
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, socket_error_text(code), "getsockname", code});
-    }
-    if (out_port) {
-        *out_port = static_cast<std::uint16_t>(ntohs(bound.sin_port));
-    }
-    return Result<socket_t>::success(fd);
+    return ::plpt::apply_tcp_keepalive(static_cast<::plpt::NativeSocket>(fd), true, ::plpt::KeepAlivePolicy{});
 }
 
-inline Result<socket_t> make_tcp_connection(const std::string& address, std::uint16_t port) {
-#ifdef _WIN32
-    if (::plpt::windows::ensure_winsock() != 0) {
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, "WSAStartup a echoue", "transport", 0});
+// Écoute TCP sur `bind_address` (IPv4 ou IPv6 littéral ; port 0 = éphémère,
+// port réel rendu via *out_port). Pas de SO_REUSEADDR : un port encore en
+// TIME_WAIT doit échouer visiblement. Sous Windows, SO_EXCLUSIVEADDRUSE empêche
+// un autre processus de subtiliser le port du plan de contrôle.
+inline Result<socket_t> make_tcp_listener(const std::string& bind_address, std::uint16_t* out_port) {
+    auto address = ::plpt::IpAddress::parse(bind_address);
+    if (!address) {
+        return Result<socket_t>::failure(Error{ErrorCode::InvalidArgument, "adresse de lien invalide : " + bind_address, "transport", 0});
     }
-#endif
-    const socket_t fd = ::socket(AF_INET, SOCK_STREAM, 0);
-    if (fd == kInvalidSocket) {
-        const int code = socket_error();
-        return Result<socket_t>::failure(Error{ErrorCode::PlatformError, socket_error_text(code), "socket", code});
+    auto created = ::plpt::Socket::create(TransportProtocol::Tcp, address.value().family);
+    if (!created) return Result<socket_t>::failure(created.error());
+    ::plpt::Socket listener = std::move(created).value();
+    if (auto exclusive = listener.set_exclusive_bind(true); !exclusive) return Result<socket_t>::failure(exclusive.error());
+    if (address.value().family == IpFamily::Ipv6) {
+        // Une adresse IPv6 explicite ne capte jamais l'IPv4 en douce.
+        if (auto v6 = listener.set_ipv6_only(true); !v6) return Result<socket_t>::failure(v6.error());
     }
-    sockaddr_in target{};
-    target.sin_family = AF_INET;
-    target.sin_port = htons(port);
-    if (::inet_pton(AF_INET, address.c_str(), &target.sin_addr) != 1) {
-        close_socket(fd);
+    if (auto bound = listener.bind(address.value(), Port{0}); !bound) return Result<socket_t>::failure(bound.error());
+    if (auto listening = listener.listen(kTransportListenBacklog); !listening) return Result<socket_t>::failure(listening.error());
+    auto port = listener.bound_port();
+    if (!port) return Result<socket_t>::failure(port.error());
+    if (out_port) *out_port = port.value().value;
+    return Result<socket_t>::success(static_cast<socket_t>(listener.release()));
+}
+
+// Connexion TCP bornée dans le temps (kTransportConnectTimeoutMs) : initiation
+// non bloquante + attente + SO_ERROR, puis descripteur rendu BLOQUANT (contrat
+// v2 : connect() livre un canal bloquant), Nagle coupé, keepalive actif.
+inline Result<socket_t> make_tcp_connection(const std::string& address, std::uint16_t port,
+    std::uint32_t timeout_ms = kTransportConnectTimeoutMs) {
+    auto target = ::plpt::IpAddress::parse(address);
+    if (!target || target.value().is_any()) {
         return Result<socket_t>::failure(Error{ErrorCode::InvalidArgument, "adresse de connexion invalide : " + address, "transport", 0});
     }
-    if (::connect(fd, reinterpret_cast<sockaddr*>(&target), sizeof(target)) != 0) {
-        const int code = socket_error();
+    if (port == 0) {
+        return Result<socket_t>::failure(Error{ErrorCode::InvalidArgument, "port de connexion nul", "transport", 0});
+    }
+    auto created = ::plpt::Socket::create(TransportProtocol::Tcp, target.value().family);
+    if (!created) return Result<socket_t>::failure(created.error());
+    ::plpt::Socket socket = std::move(created).value();
+    if (auto nb = socket.set_nonblocking(true); !nb) return Result<socket_t>::failure(nb.error());
+    auto connected = ::plpt::connect_with_timeout(socket, target.value(), Port{port}, std::chrono::milliseconds(timeout_ms));
+    if (!connected) {
+        Error error = connected.error();
+        if (error.code != ErrorCode::TimedOut && error.code != ErrorCode::InvalidArgument) error.code = ErrorCode::Disconnected;
+        error.context = "connect " + target.value().display(Port{port});
+        return Result<socket_t>::failure(error);
+    }
+    if (auto blocking = socket.set_nonblocking(false); !blocking) return Result<socket_t>::failure(blocking.error());
+    const auto fd = static_cast<socket_t>(socket.release());
+    if (auto tuned = tune_stream_socket(fd); !tuned) {
         close_socket(fd);
-        return Result<socket_t>::failure(Error{ErrorCode::Disconnected, socket_error_text(code), "connect " + address + ":" + std::to_string(port), code});
+        return Result<socket_t>::failure(tuned.error());
     }
     return Result<socket_t>::success(fd);
 }
@@ -173,6 +179,13 @@ inline Result<socket_t> accept_one(socket_t listener) {
     if (fd == kInvalidSocket) {
         const int code = socket_error();
         return Result<socket_t>::failure(Error{ErrorCode::Disconnected, socket_error_text(code), "accept", code});
+    }
+#ifdef _WIN32
+    ::SetHandleInformation(reinterpret_cast<HANDLE>(fd), HANDLE_FLAG_INHERIT, 0);
+#endif
+    if (auto tuned = tune_stream_socket(fd); !tuned) {
+        close_socket(fd);
+        return Result<socket_t>::failure(tuned.error());
     }
     return Result<socket_t>::success(fd);
 }
