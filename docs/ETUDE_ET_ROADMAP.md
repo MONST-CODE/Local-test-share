@@ -528,7 +528,7 @@ L'étape A du framework commence avec l'étape 3, pour ne pas écrire deux fois 
 
 ## 9. Stratégie repensée : une messagerie pour tous, un atelier pour les développeurs
 
-Date : 22 décembre 2026. **Statut : proposition à valider.** Une fois validée, elle remplacera les points contraires de la section 8 : serveur maison (8.2), cœur WebAssembly (8.6), réseau maison (8.4) et roadmap (8.11). Le document maître et l'ADR-020 seront alors alignés. Aucun code n'est écrit.
+Date : 22 décembre 2026. **Statut : proposition à valider.** Une fois validée, elle remplacera les points contraires de la section 8 : serveur maison (8.2), cœur WebAssembly (8.6), réseau maison (8.4) et roadmap (8.11). Le document maître et l'ADR-020 seront alors alignés. Aucun code n'est écrit. La section 10 la complète pour le contexte camerounais et prime en cas de différence.
 
 ### 9.1 Ce qu'on construit
 
@@ -708,3 +708,179 @@ Dès la stratégie validée, le travail commence **sur une branche à part**, da
 | 3 | Réunions | **LiveKit**, 10 personnes au départ |
 
 **Sources :** [document de sécurité de WhatsApp](https://www.whatsapp.com/security/WhatsApp-Security-Whitepaper.pdf), [Signal et WhatsApp](https://signal.org/blog/whatsapp-complete/), [ouverture de WhatsApp en Europe](https://www.engadget.com/apps/whatsapp-enables-interoperability-with-two-other-messengers-in-the-eu-140000835.html), [travaux de Matrix avec WhatsApp](https://tuta.com/blog/whatsapp-interoperable-in-europe), [métadonnées dans Matrix](https://dev.to/havenmessenger/matrix-the-open-protocol-for-federated-encrypted-messaging-2c88), [Telegram, FAQ technique](https://core.telegram.org/techfaq), [limites de Google Meet](https://tldv.io/blog/google-meet-time-limit/), [Discord et la vérification d'âge](https://techcrunch.com/2026/03/01/best-discord-alternatives-age-verification-identity-privacy).
+
+## 10. Adaptation au Cameroun : réseau faible, lancement et serveur
+
+Date : 22 décembre 2026. **Statut : proposition à valider.** Cette section complète la section 9 et la corrige là où elles diffèrent. Aucun code de l'application n'est écrit.
+
+### 10.1 La règle
+
+> **On conçoit pour la 3G instable, puis on améliore pour la fibre.** Jamais l'inverse.
+
+Fin 2025, le Cameroun comptait 29 millions de lignes mobiles actives, mais seulement 12,6 millions d'utilisateurs d'Internet mobile (41,9 % de la population). En 2023, environ 13 % de la population n'était couverte que par la 2G.
+
+### 10.2 Ce que consomme chaque usage : nos mesures
+
+Mesures faites sur un PC avec les encodeurs de Chrome. La voix est un signal de synthèse et l'écran une page de code simulée de 1280 × 720 à 5 images par seconde. **Ce sont des ordres de grandeur, pas des essais sur MTN, Orange ou Blue.**
+
+| Usage | Réglage courant | Réglage économe | Gain |
+|---|---:|---:|---:|
+| Voix, par minute et par sens (en-têtes compris) | 320 Ko (24 kb/s, paquets de 20 ms) | **122 Ko** (12 kb/s, paquets de 60 ms) | 62 % |
+| Voix, mode secours | – | **83 Ko** (6 kb/s) | 74 % |
+| Photo de 1280 pixels, moyenne sur 12 images | 51 Ko (JPEG) | **12,5 Ko** (AVIF) | 75 % |
+| Aperçu flou affiché avant la photo | – | **environ 0,1 Ko** | – |
+| Message court chiffré, au format Matrix | 868 octets | 671 octets compressé | 23 % |
+
+**Trois enseignements**
+- **Les en-têtes pèsent plus que la voix.** À 12 kb/s, regrouper le son par 60 ms compte autant que le choix du codec. En échange, on ajoute environ 40 ms de délai.
+- **Le format de Matrix est bavard.** Un format binaire à nous tiendrait dans environ 160 octets (estimation). Mais 1 000 messages Matrix font moins de 1 Mo : **les photos, vocaux et vidéos comptent bien plus.** On optimise donc les médias d'abord.
+- **Un partage de code peut être très léger, sauf quand on fait défiler :**
+
+| Codec, cible 150 kb/s | Début et lecture | Frappe au clavier | Défilement |
+|---|---:|---:|---:|
+| **AV1** | 54 kb/s | **7 kb/s** | 297 kb/s |
+| VP9 | 194 kb/s | 94 kb/s | 385 kb/s |
+
+L'image AV1 reste lisible même pendant le défilement, avec de petites traces. Le conseil « 5 images par seconde et texte net » est donc **bon**, à une condition : pendant un défilement, le débit dépasse la cible, et il faut baisser le nombre d'images au lieu de bloquer la voix. AV1 demande plus de calcul : VP9 ou H.264 resteront nécessaires pour les appareils modestes.
+
+### 10.3 L'appel qui ne coupe pas
+
+L'application mesure le réseau en continu et change de palier seule. Les seuils sont des objectifs à régler sur le terrain.
+
+| Débit réel | Ce qui passe | Ce qui s'arrête |
+|---|---|---|
+| Plus de 2 Mb/s | Voix, visages, écran fluide | Rien |
+| 300 kb/s à 2 Mb/s | Voix, écran net, visages réduits | Haute définition |
+| 60 à 300 kb/s | Voix, écran à 1–5 images par seconde | Visages, remplacés par la photo |
+| 20 à 60 kb/s | **Voix seule**, image fixe de l'écran de temps en temps | Vidéo |
+| Moins de 20 kb/s | Messages, et vocal envoyé dès que possible | Appel en direct |
+| Coupure | L'appel **reste ouvert et reprend seul** pendant 60 secondes | – |
+
+- **La voix est prioritaire sur tout.** Un fichier en cours d'envoi se met en pause pendant un appel.
+- **Changer de réseau** (wifi vers 3G) ne raccroche pas.
+- **Limite honnête :** sans aucun réseau, aucun appel n'est possible. On promet de reprendre vite, pas de ne jamais couper.
+
+### 10.4 Le mode économie
+
+- Rien ne se télécharge seul en données mobiles, sauf textes et aperçus. **Le poids est affiché avant chaque téléchargement.**
+- Les envois reprennent là où ils se sont arrêtés, sans repartir de zéro.
+- Un fichier déjà envoyé à quelqu'un n'est pas renvoyé.
+- Compteur visible : « aujourd'hui : 4,2 Mo », avec un plafond choisi par l'utilisateur.
+- Application Android légère : **objectif de moins de 25 Mo**, à essayer sur un téléphone d'entrée de gamme.
+- Entre deux appareils du même wifi, les fichiers passent **directement, sans consommer de forfait**.
+
+### 10.5 Le tri des conseils du mode IA de Google
+
+| Conseil | Verdict | Pourquoi |
+|---|---|---|
+| Attaquer par une niche | ✅ **Retenu** | Rejoint la section 9.6 |
+| Ne jamais inventer son chiffrement | ✅ **Retenu** | – |
+| LiveKit pour les appels | ✅ **Retenu** | Déjà choisi en section 9 |
+| Notifications FCM et APNs | ✅ **Retenu** | Nécessaires pour réveiller un téléphone. Le contenu du message n'y figure jamais |
+| Netteté du texte avant la fluidité | ✅ **Retenu** | Confirmé par nos mesures |
+| LibSignal | ❌ Écarté | Licence AGPL, incompatible avec un produit fermé, et usage hors de Signal « non pris en charge » d'après son README |
+| Serveur Elixir ou Erlang, « comme WhatsApp » | ⏳ Plus tard | WhatsApp a bien dépassé 2 millions de connexions par machine avec Erlang. À 100 ou 10 000 utilisateurs, ce n'est pas notre problème, et il faudrait réécrire ce que Matrix donne déjà |
+| Passerelle vers WhatsApp | ❌ Écarté | WhatsApp interdit les applications non officielles et peut **bannir le compte**. La passerelle étudiée est en AGPL |
+| Importer les contacts | ✅ **Retenu** | Depuis le **répertoire du téléphone**, avec accord. On ne récupère pas les discussions WhatsApp |
+| RustDesk pour le contrôle à distance | ❌ Code écarté | AGPL. Idées seulement ; dans Code, l'application partagée est déjà manipulable |
+| Commissions Mobile Money | ⏳ Plus tard, via un partenaire agréé | Voir 10.8 |
+| Mini-applications, catalogues | ⏳ Plus tard | Un seul vrai besoin d'abord |
+
+**Et Signal ?** On garde sa méthode sans sa bibliothèque : [vodozemac](https://github.com/matrix-org/vodozemac), le chiffrement de Matrix, utilise le même principe de **Double Ratchet**. Il est sous licence Apache-2.0 et a été audité par Least Authority, sans faille importante trouvée. **C'est donc Matrix qui nous donne une sécurité de la famille Signal dans un produit fermé.**
+
+### 10.6 Dépôts étudiés pour le réseau faible
+
+Données GitHub du 22 décembre 2026. Lecture des licences et des présentations, pas audit du code. **On étudie, on ne recopie pas.** Seuls les dépôts publics sont accessibles : personne ne peut lire légitimement le code privé d'autrui.
+
+| Projet | Licence | Ce qu'on en apprend | Usage |
+|---|---|---|---|
+| [TDLib](https://github.com/tdlib/td) (Telegram, C++) | BSL-1.0 ✅ | Base locale, ordre garanti, stable sur connexion lente | **Modèle à étudier en premier.** Faite pour les serveurs de Telegram : pas utilisable telle quelle |
+| [Opus](https://github.com/xiph/opus) | BSD ✅ | Voix de 6 kb/s à la haute qualité | **Retenu**, déjà dans WebRTC |
+| [Lyra](https://github.com/google/lyra), [LPCNet](https://github.com/xiph/LPCNet) | Apache-2.0 / BSD ✅ | Voix à très bas débit | Écartés : plus d'activité depuis 2024 |
+| [libavif](https://github.com/AOMediaCodec/libavif) | BSD ✅ | Photos quatre fois plus légères que JPEG dans notre essai | **Retenu** |
+| [quiche](https://github.com/cloudflare/quiche), [msquic](https://github.com/microsoft/msquic) | BSD / MIT ✅ | QUIC : survit au passage du wifi à la 3G | À essayer pour les fichiers |
+| [tusd](https://github.com/tus/tusd) | MIT ✅ | Envoi de fichier qui reprend | Principe retenu |
+| [iroh](https://github.com/n0-computer/iroh), [sendme](https://github.com/n0-computer/sendme) | Apache-2.0 ✅ | Lien direct entre deux appareils, relais en secours | À essayer pour les gros fichiers |
+| [LocalSend](https://github.com/localsend/localsend), [croc](https://github.com/schollz/croc) | Apache-2.0 / MIT ✅ | Envoi local ; envoi par terminal avec un code | Simplicité à égaler |
+| [frp](https://github.com/fatedier/frp), [bore](https://github.com/ekzhang/bore), [cloudflared](https://github.com/cloudflare/cloudflared) | Apache-2.0 / MIT ✅ | Rendre un `localhost` accessible par un lien | Architecture à étudier pour le lien public temporaire |
+| [ntfy](https://github.com/binwiederhier/ntfy) | Apache-2.0 ✅ | Notifications sans Google | Secours pour téléphones sans services Google |
+| [Signal-Server](https://github.com/signalapp/Signal-Server), [RingRTC](https://github.com/signalapp/ringrtc), [Wire](https://github.com/wireapp/wire-server), [SimpleX](https://github.com/simplex-chat/simplexmq) | AGPL ⚠️ | Vie privée, appels | Idées seulement |
+| [Tinode](https://github.com/tinode/chat), [Sunshine](https://github.com/LizardByte/Sunshine), [Moonlight](https://github.com/moonlight-stream/moonlight-qt) | GPL ⚠️ | Messagerie légère ; image à faible délai | Idées seulement |
+| [Briar](https://github.com/briar/briar) | GPL-3.0 ⚠️ | Messages de téléphone à téléphone, sans Internet | Idée pour plus tard, utile pendant une coupure |
+
+### 10.7 Le serveur : un laptop suffit-il ?
+
+**Pour 100 utilisateurs actifs, la puissance suffit largement.** Un laptop de 16 Go de RAM peut porter Matrix, la base et LiveKit. Les 4 Go de carte graphique ne servent à rien ici : le serveur transmet la vidéo, il ne la recalcule pas.
+
+| Charge supposée pour 100 actifs | Calcul | Débit sortant |
+|---|---|---:|
+| 100 messages par jour et par personne | 10 000 × 0,9 Ko | 9 Mo par **jour** |
+| 10 appels à deux, tous relayés | 20 flux × 16 kb/s | 0,3 Mb/s |
+| Une réunion de 10 avec écran | 9 × (300 kb/s + 3 voix de 16 kb/s) | 3,1 Mb/s |
+| Une réunion de 10 avec tous les visages à 150 kb/s | 10 × 9 × 150 kb/s | **13,5 Mb/s en plus** |
+
+La limite est donc **la connexion montante et la fiabilité**, pas l'ordinateur.
+
+**Pourquoi pas chez un ami avec Starlink**
+1. **Légalité.** D'après la presse, Starlink est interdit au Cameroun depuis 2024 et des kits y sont saisis, encore en 2026. Un accord est en négociation : à vérifier auprès de l'ART avant tout achat.
+2. **Pas joignable de l'extérieur.** L'offre résidentielle bloque toutes les connexions entrantes. L'adresse IPv4 publique est liée aux offres Priority. Un tunnel contourne le problème pour les messages, mais les appels ont besoin d'un relais public.
+3. **Une seule panne arrête tout le monde :** courant, chute, vol, disque, ou simplement l'ami qui débranche.
+4. **La responsabilité.** Les comptes et métadonnées de 100 personnes seraient chez un particulier.
+
+| Solution | Coût observé | Avis |
+|---|---|---|
+| **Petit serveur loué** : 4 cœurs, 8 Go | **Environ 5,50 à 9 € par mois** (Contabo, OVHcloud, Hetzner) | **Recommandé dès le premier vrai utilisateur** |
+| Laptop que vous avez déjà | 0 € | **Parfait pour développer, tester et recevoir une sauvegarde chiffrée** |
+| Laptop acheté pour servir de serveur | Prix de plusieurs années de location | Déconseillé |
+
+« Mondial » ne demande pas plusieurs machines au début : un serveur en Europe est joignable de partout. Le délai depuis Douala et les États-Unis reste **à mesurer avant de choisir la ville**. Plus tard, on ajoute un relais d'appels près des utilisateurs.
+
+| Utilisateurs actifs | Installation envisagée |
+|---:|---|
+| 100 | Un serveur, sauvegarde chaque nuit ailleurs |
+| 1 000 | Messages et appels sur deux serveurs |
+| 10 000 et plus | Plusieurs relais d'appels ; choix du serveur de messages revu **après mesure** |
+
+À titre de repère, LiveKit publie un essai de 150 personnes en vidéo dans une même salle sur une machine de 16 cœurs, occupée à 85 %.
+
+### 10.8 La loi et l'argent
+
+- **Données personnelles :** la loi camerounaise n° 2024/017 s'applique depuis le **23 juin 2026**. Elle encadre le consentement, la sécurité, les fuites et les **transferts à l'étranger**. Un serveur en Europe est donc un point à faire valider par un juriste avant l'ouverture au public.
+- **Paiement :** en zone CEMAC, fournir un service de paiement demande un **agrément** (règlement n° 04/18). Nous ne gardons donc **jamais** l'argent : on passe par un prestataire agréé. Des articles évoquent 1,5 à 2,5 % de frais marchands, à confirmer avec MTN et Orange ; notre commission s'ajouterait à ces frais.
+- **Premier revenu conseillé :** un abonnement pour les développeurs (liens permanents, réunions plus grandes, historique de retours). Il ne demande pas de devenir un service de paiement.
+
+### 10.9 La première niche
+
+| Groupe | Besoin quotidien | Notre avantage aujourd'hui | Rang |
+|---|---|---|---|
+| **Développeurs freelance et leurs clients** | Montrer, corriger, valider | **Fort** : le partage existe déjà dans le projet | **1** |
+| **Étudiants en informatique, campus** | Projets de groupe, fichiers, peu de forfait | Fort : fichiers en wifi local, mode économie | **2** |
+| Associations et tontines | Annonces, présences, cotisations | Moyen : suivi possible sans toucher à l'argent | 3 |
+| Commerçants et livreurs | Catalogue, commandes, paiement | Faible : tout reste à construire | 4 |
+
+**On commence par 1 et 2 ensemble**, car un étudiant développeur appartient aux deux et invite sa famille. La phrase de lancement : **« Montre ton projet à ton client, même en 3G. »**
+
+### 10.10 Ce que cela change dans la roadmap
+
+| Étape | Ajout |
+|---|---|
+| 1. Éprouver le socle | **Banc d'essai de mauvais réseau** : 50 kb/s, 300 ms de délai, 5 % de pertes, coupures de 30 s. Chaque prototype doit le passer |
+| 2. Messages | Mode économie, compteur, reprise des envois, contacts du répertoire |
+| 3. Code | Lien public temporaire, écran en AV1 avec solution de repli |
+| 4. À distance | Essais réels sur MTN, Orange et Blue, dans deux villes au moins |
+| 5. Vie quotidienne | Voix de secours à 6 kb/s, essai d'une heure sur téléphone d'entrée de gamme |
+
+**Porte ajoutée à l'étape 1 :** sur le banc à 50 kb/s, 100 messages arrivent sans perte ni doublon, et un appel vocal de 10 minutes survit à une coupure de 30 secondes. **Si Matrix échoue ici, on revoit le choix avant de construire l'interface.** C'est le vrai risque : la version simplifiée de sa synchronisation ne cherche plus à réduire la consommation au minimum.
+
+### 10.11 À valider
+
+| # | Décision | Proposition |
+|---|---|---|
+| 1 | Sécurité des messages | **Matrix**, qui apporte la méthode de Signal sans sa licence AGPL |
+| 2 | Écran Messages | Interface commune téléphone, web et ordinateur ; C++ pour le moteur et Code |
+| 3 | Appels et réunions | **LiveKit**, 10 personnes au départ |
+| 4 | Règle de conception | **3G instable d'abord**, avec banc d'essai obligatoire |
+| 5 | Première niche | **Développeurs freelance et étudiants en informatique** |
+| 6 | Serveur | Laptop existant pour tester ; **petit serveur loué** au premier vrai utilisateur |
+
+**Sources :** [usage mobile au Cameroun](https://meatechwatch.com/2026/01/27/digital-development-efforts-ramp-up-in-cameroon-and-madagascar/), [couverture 2G–4G](https://www.businessincameroon.com/public-management/1806-14767-75-of-cameroonians-now-on-3g-or-4g-networks-itu-reports), [Starlink : connexions entrantes](https://starlink.com/support/article/1192f3ef-2a17-31d9-261a-a59d215629f4), [Starlink : IP publique et offre Priority](https://natchecker.com/blog/starlink-port-forwarding), [Starlink au Cameroun](https://newswatchcameroon.com/cameroon-starlink-licensing-stalls-over-security-sovereignty-concerns/), [saisies et négociation](https://camertoday.com/starlink-in-africa-the-connectivity-promise-against-the-sovereignty-and-security-reckoning/), [prix des serveurs](https://dev.to/hostingsift/is-hetzner-still-the-cheapest-vps-we-priced-24-alternatives-october-2026-271g), [essais de LiveKit](https://docs.livekit.io/transport/self-hosting/benchmark/), [WhatsApp et Erlang](https://blog.whatsapp.com/1-million-is-so-2011), [applications WhatsApp non officielles](https://faq.whatsapp.com/1217634902127718), [passerelle WhatsApp](https://docs.mau.fi/bridges/go/whatsapp/authentication.html), [libsignal](https://github.com/signalapp/libsignal), [synchronisation de Matrix, présentation de la conférence 2024](https://2025.matrix.org/documents/talk_slides/LAB3%202024-09-20%2010_15%20Matthew%20-%20Matrix%202.0%20is%20Here_%20The%20Matrix%20Conference%20Keynote.pdf), [loi 2024/017](https://droitmediasfinance.com/index.php/actualites/droit-tech-fintech/1297-cameroun-la-loi-sur-la-protection-des-donnees-a-caractere-personnel-entre-en-vigueur-ce-23-juin-2026), [règlement CEMAC 04/18](https://www.beac.int/supervision-bancaire/reglements-de-cobac/), [frais Mobile Money](https://kolonell.com/en/blog/mtn-momo-merchant-fees-cameroon-2026).
