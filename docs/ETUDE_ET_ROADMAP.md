@@ -4,6 +4,8 @@ Date : 22 décembre 2026. Statut : base de discussion, aucune ligne de code n'a 
 
 **Sources.** Code de `main` (`1fd7f73`), API GitHub du jour (étoiles, licences, activité), README des projets cités. Les concurrents ont été étudiés par leur documentation, pas par un audit de leur code. DevLink n'a été ni compilé ni lancé pour cette étude.
 
+> **Mise à jour du 22 décembre 2026 :** les décisions ouvertes de la section 7 sont tranchées. La vision et la roadmap en vigueur sont dans la [section 8](#8-nouveau-volet--la-vision-sapajou).
+
 ## 1. L'essentiel
 
 1. **La base technique est réelle, mais pas encore prouvée.** Partage par WebView2, TLS 1.3 et messagerie par salons sont dans `main` depuis la fusion de la PR #8. Mais la CI échoue et aucun essai entre deux machines n'est rapporté.
@@ -229,3 +231,272 @@ Chaque étape a une **porte** : on ne passe à la suivante que si elle est franc
 | Coût et abus d'un relais public | Direct d'abord, quotas, auto-hébergement |
 | Modération dès qu'il y a du public | Rester sur invitation jusqu'à l'étape 5 |
 | Piik ou Sharkord ajoutent le partage de projet local | Avancer vite sur les étapes 2 et 3 |
+
+## 8. Nouveau volet : la vision Sapajou
+
+Date : 22 décembre 2026. Décisions du propriétaire du produit. **En cas de contradiction, cette section remplace les recommandations des sections 5 à 7.** Aucun code n'est écrit à ce stade. Les choix marqués « proposé » viennent de cette étude et restent à confirmer par un prototype.
+
+### 8.1 L'idéologie
+
+> **Sapajou : tu parles, tu montres, tu envoies. Au même endroit.**
+
+1. **D'abord une messagerie.** Un père ou une mère ouvre l'application et parle à quelqu'un, sans rien apprendre de technique.
+2. **Un atelier à côté.** Le développeur bascule sur le volet Code et y trouve tout ce qui le concerne.
+3. **La vitesse est une fonction.** L'application native C++ doit être nettement meilleure que la version web.
+4. **Notre produit, notre code.** On étudie les autres pour comprendre, puis on conçoit nous-mêmes.
+5. **Rien n'est partagé sans un geste explicite.**
+6. **On n'annonce que ce qui a été mesuré.**
+
+### 8.2 Décisions arrêtées
+
+| # | Sujet | Décision |
+|---|---|---|
+| 1 | Durée | **Les deux** : partage d'application temporaire, conversations permanentes ([ADR-020](ADR/ADR-020-conversations-permanentes.md)) |
+| 2 | Interface | Application native C++ en priorité ; client web en complément |
+| 3 | Messagerie | **Serveur maison**. Matrix est écarté |
+| 4 | Licence | **Propriétaire**, tous droits réservés. Apache-2.0 est écartée |
+| 5 | Nom | **Sapajou** (proposé, voir 8.3) |
+| 6 | SDL3 et Dear ImGui | Utilisés pour débuter, sans commercialisation à ce stade ; remplacés ensuite par un framework maison |
+| 7 | Modèle d'interface | Telegram pour la messagerie, WhatsApp seulement pour les statuts |
+
+*Matrix, pour mémoire :* c'est un protocole ouvert de messagerie, avec des serveurs déjà écrits par d'autres. Il ferait gagner du temps, mais le cœur du produit ne nous appartiendrait pas. D'où le choix du serveur maison.
+
+### 8.3 Le nom : Sapajou
+
+Le sapajou est un petit singe agile qui passe de branche en branche, comme un message d'un appareil à l'autre. Le nom est court, se retient et finit en « ou ».
+
+| Nom | Constat du 22 décembre 2026 |
+|---|---|
+| **Sapajou** | Aucune application trouvée sur l'App Store français, aucun logiciel trouvé par une recherche web rapide |
+| Hibou, Tatou, Loulou, Caribou, Kangourou | Applications du même nom, ou très proche, déjà présentes |
+
+**Réserves.** `sapajou.com` est déjà enregistré. En français ancien, « sapajou » a aussi servi de moquerie. Aucune recherche de marque n'a été faite : il faut la mener (OAPI, INPI, EUIPO) **avant** toute communication. D'ici là, le code garde ses identifiants actuels (ADR-015).
+
+### 8.4 Ce que « propriétaire » veut dire ici
+
+**Écrit par nous :** serveur, protocole applicatif, comptes, synchronisation, messagerie, partage, adaptation de la qualité, transfert de fichiers, interface, puis framework graphique.
+
+**Non réécrit :** chiffrement et TLS, codecs vidéo et audio, interfaces du système, moteur web. Le document maître (§2.3 et §2.4) pose déjà cette limite, et l'ancien canal chiffré maison du projet contenait une vraie faille. Nos algorithmes ne seraient pas plus « à nous » s'ils étaient cassables.
+
+**Règle de travail**
+- Aucun code copié depuis un autre projet, même sous licence MIT. Les projets de la section 3 servent à comprendre les idées.
+- Chaque dépendance conservée est inventoriée, isolée derrière notre propre interface et remplaçable.
+- Les mentions de licence de ces dépendances restent livrées avec le produit : c'est une obligation, même dans un logiciel propriétaire.
+
+**À savoir :** SDL3 (zlib) et Dear ImGui (MIT) autorisent déjà la vente d'un produit fermé. Les remplacer est un choix d'identité et de qualité, pas une contrainte juridique.
+
+### 8.5 Licence et dépôt privé
+
+Texte proposé pour le fichier `LICENSE`, à faire relire par un juriste :
+
+> Copyright © 2026 [titulaire à préciser]. Tous droits réservés. Ce logiciel, son code source et sa documentation sont confidentiels et propriétaires. Toute copie, utilisation, modification, distribution, revente ou création d'œuvre dérivée, même à titre personnel, est interdite sans autorisation écrite préalable du titulaire. Les composants tiers restent soumis à leurs licences respectives.
+
+**À régler avant de l'ajouter**
+- **Qui est le titulaire ?** L'historique Git contient deux auteurs, `MONST-CODE` et `manonnathan`. Un accord écrit entre eux doit dire à qui appartiennent les droits.
+- **Les utilisateurs** auront besoin de conditions d'utilisation séparées : elles leur donnent le droit de se servir de l'application, pas de la copier ni de la revendre.
+
+**Passer le dépôt en privé.** Il est actuellement **public**, sans licence et sans fork connu. Le propriétaire du dépôt (`MONST-CODE`) ouvre *Settings → General → Danger Zone → Change repository visibility → Make private*. Ensuite :
+- vérifier que chaque collaborateur garde son accès ;
+- prévoir un autre lieu de téléchargement, car les fichiers du dépôt ne seront plus publics ;
+- vérifier le quota GitHub Actions du compte ;
+- se souvenir que les copies déjà téléchargées ne peuvent pas être reprises.
+
+### 8.6 Architecture cible (proposée)
+
+```text
+              CŒUR SAPAJOU (C++20, écrit une seule fois)
+     protocole · comptes · synchronisation · transferts · qualité
+           |                    |                      |
+   Application native      Client web            Serveur Sapajou
+   Windows, puis Linux     cœur compilé en       comptes, messages,
+   et mobile               WebAssembly           présence, relais
+```
+
+- **Client web.** Le même cœur C++ est compilé en WebAssembly ; l'affichage reste en HTML et CSS, mieux adapté au texte, au mobile et à l'accessibilité. *Repli :* si le prototype se révèle trop lourd ou trop complexe, le client web est écrit en TypeScript avec le même protocole.
+- **Serveur.** Un seul programme C++, facile à installer. Il garde les messages quand les correspondants sont absents.
+- **Connexion.** Directe quand c'est possible, sinon par notre relais. Aucun service de tunnel tiers (ADR-003 maintenue).
+- **Confidentialité.** Les conversations privées sont chiffrées de bout en bout dès la première version publique. L'ajouter après coup casserait l'historique et le multi-appareil. Une bibliothèque éprouvée est obligatoire.
+- **Navigateur.** WebTransport est pris en charge par les navigateurs récents (Safari depuis la version 26.4). Il passe par un serveur ; une liaison directe avec un navigateur demande toujours WebRTC.
+
+**Pourquoi l'application native sera supérieure**
+
+| Fonction | Native | Web |
+|---|---|---|
+| Messages, statuts, appels | Oui | Oui |
+| Voir un écran ou une application partagée | Qualité maximale | Oui, limitée par le navigateur |
+| Détecter et partager ses projets locaux | **Oui** | Non |
+| Envoi de fichiers | Vitesse maximale, reprise, ligne de commande | Oui, plus lent |
+| Fonctionnement sans Internet, en réseau local | **Oui** | Très limité |
+
+### 8.7 Partage d'écran et qualité automatique
+
+Objectif : une personne au Cameroun montre son écran à une personne aux États-Unis, si la connexion le permet.
+
+Le moteur mesure en continu le débit, le délai et les pertes. Il **baisse vite** quand la connexion se dégrade et **remonte lentement** quand elle s'améliore, pour éviter que l'image oscille.
+
+| Niveau | Débit disponible (départ, à mesurer) | Image | Priorité |
+|---|---|---|---|
+| Excellent | plus de 15 Mbit/s | 1440p ou plus, 60 images/s | Fidélité |
+| Bon | 5 à 15 Mbit/s | 1080p, 30 à 60 images/s | Équilibre |
+| Moyen | 1,5 à 5 Mbit/s | 720p, 15 à 30 images/s | Fluidité |
+| Faible | 0,3 à 1,5 Mbit/s | 480p à 720p, 5 à 10 images/s | Texte lisible |
+| Minimal | moins de 0,3 Mbit/s | Image fixe rafraîchie | **Voix et messages d'abord** |
+
+- **Deux profils :** « Texte et code » garde la netteté et réduit les images par seconde ; « Vidéo et jeu » fait l'inverse.
+- Seules les zones modifiées sont envoyées. L'encodage utilise la carte graphique quand elle le permet.
+- L'utilisateur voit un mot simple (« Connexion faible »), jamais des chiffres. Le volet Code affiche les détails.
+- **La distance a un coût physique :** le délai entre deux continents ne peut pas être supprimé, seulement masqué en partie.
+
+**Changement de périmètre.** Le partage d'écran est désormais voulu. Il est en **lecture seule par défaut**, avec choix de la fenêtre ou de l'écran et un indicateur permanent. Le contrôle à distance d'un bureau complet reste exclu.
+
+### 8.8 Fichiers : objectifs de vitesse réalistes
+
+La vitesse est plafonnée par le maillon le plus lent : réseau, disque ou processeur.
+
+| Liaison | Maximum théorique | 400 Mo/s possible ? |
+|---|---:|---|
+| Ethernet 1 Gbit/s | 125 Mo/s | Non |
+| Ethernet 2,5 Gbit/s | 312 Mo/s | Non |
+| Ethernet 5 Gbit/s | 625 Mo/s | **Oui** |
+| Ethernet 10 Gbit/s | 1 250 Mo/s | **Oui** |
+| Câble USB 5 Gbit/s | 625 Mo/s avant pertes | Limite, à mesurer |
+| Wi-Fi | Très variable | Seulement avec du Wi-Fi récent, tout près |
+
+- **En local :** 400 Mo/s est l'objectif **sur du matériel capable**. L'engagement général est d'utiliser **au moins 90 % du débit réellement disponible**.
+- **En ligne :** 10 Go/s représentent 80 Gbit/s, hors de portée d'une connexion Internet de particulier. La cible est donc la même : 90 % du débit de la connexion la plus lente des deux.
+- **Moyens :** plusieurs flux parallèles, lecture et envoi simultanés, compression seulement quand elle fait gagner du temps, vérification d'intégrité par bloc, **reprise après coupure**.
+
+**Par le terminal**, avec une commande à la syntaxe provisoire :
+
+```text
+sapajou envoyer build.zip --a nathan
+sapajou recevoir
+```
+
+Cette commande envoie **un fichier choisi par son propriétaire**, et le destinataire doit l'accepter. Elle ne donne jamais accès au terminal ni au disque de l'autre.
+
+### 8.9 L'interface complète
+
+**Principe :** une seule application, deux volets, comme les onglets d'une application de bureau moderne. **Messages** est toujours le volet par défaut. **Code** s'active dans les réglages ou à la première utilisation d'un outil de développement : un parent peut ne jamais le voir.
+
+#### Volet Messages (ordinateur)
+
+```text
++----+----------------------+--------------------------------+---------------+
+|    | [ Messages | Code ]  |  Maman              appel  ... |  Infos        |
+| () | Rechercher           |  en ligne                      |  photo, nom   |
+|    | (o)(o)(o) statuts    |--------------------------------|               |
+| M  | Tous Famille Travail |            Bonjour maman !  vv |  Médias       |
+| A  |----------------------|  Bonjour, tu manges quand ?    |  Fichiers     |
+| C  | Maman        12:04 2 |                                |  Liens        |
+|    | Équipe site  11:50   |  +--------------------------+  |  Applications |
+|    | Nathan       hier    |  | Ma boutique   EN DIRECT  |  |  partagées    |
+|    |                      |  |        [ Ouvrir ]        |  |               |
+| R  |          (+) nouveau |  +--------------------------+  |               |
+|    |                      |  + Écrire un message...    mic |               |
++----+----------------------+--------------------------------+---------------+
+ M messages   A appels   C contacts   R réglages
+```
+
+- **Repris de l'esprit Telegram :** dossiers, recherche globale instantanée, réponses par glissement, messages modifiables, groupes et canaux, « Messages enregistrés », synchronisation entre appareils, raccourcis clavier, animations brèves.
+- **Repris de l'esprit WhatsApp :** les **statuts** seulement. Photo, texte ou vidéo pendant 24 heures, avec choix de qui peut voir.
+- **Propre à Sapajou :** la **carte vivante**. Une application ou un écran partagé apparaît dans la conversation et s'ouvre d'un clic. Une fois le partage terminé, la carte indique « Terminé ».
+- On s'inspire des usages. Les icônes, sons, textes, dessins et le code de Telegram et WhatsApp ne sont pas repris.
+
+#### Volet Code (ordinateur)
+
+```text
++----+----------------------+--------------------------------+---------------+
+|    | [ Messages | Code ]  |  ma-boutique          [Partager]|  Session     |
+| () | + Nouveau partage    |--------------------------------|  Nathan  voit |
+|    |                      |  Site       3000   partagé     |  Awa   pilote |
+| P  | PROJETS              |  API        5470   partagé     |               |
+| E  |  ma-boutique    o    |  PostgreSQL 5400   protégé     |  Discussion   |
+| F  |  api-mobile          |--------------------------------|  du projet    |
+| S  | EN COURS             |                                |               |
+|    |  Démo client  2 pers |     Aperçu en direct           |  Signalements |
+|    | RÉCENTS              |                                |  Bouton caché |
+| R  |  build.zip   envoyé  |  Réseau : bon   28 ms   1080p  |  Page lente   |
++----+----------------------+--------------------------------+---------------+
+ P projets   E écran   F fichiers   S signalements   R réglages
+```
+
+- **Partager** propose d'abord **où** : *Réseau local* ou *En ligne*. Puis **quoi** : projet, fenêtre, écran ou fichier. Puis **avec qui**.
+- Les bases de données apparaissent « protégées » et ne peuvent pas être partagées.
+- Un partage ouvert reste visible en permanence, avec un bouton **Arrêter** accessible partout.
+- La discussion du projet est la même conversation que dans Messages : rien n'est dupliqué.
+
+#### Téléphone
+
+- Barre basse : **Messages, Statuts, Appels, Réglages**, plus **Code** s'il est activé.
+- Un seul écran à la fois : liste, puis conversation, puis infos. Actions principales à portée de pouce.
+- Le volet Code sur téléphone sert à **regarder, tester et signaler**, pas à héberger un projet.
+
+#### Premier lancement
+
+1. Choisir un nom et une photo.
+2. Ajouter quelqu'un : QR code, lien ou identifiant.
+3. Écrire. Aucune question technique, aucun mot comme « port » ou « serveur ».
+
+#### Identité visuelle
+
+L'ambiance existante, brun, cuivre et crème, est conservée : elle distingue Sapajou du bleu de Telegram et du vert de WhatsApp.
+
+| Rôle | Sombre | Clair |
+|---|---|---|
+| Fond | `#17100E` | `#FAF3EC` |
+| Surface | `#241A16` | `#FFFFFF` |
+| Texte | `#FAF0E6` | `#1C1210` |
+| Texte secondaire | `#B9A79C` | `#6E5A50` |
+| Accent (cuivre) | `#D08A5B`, texte sombre dessus | `#965936`, texte blanc dessus |
+
+- **Logo à concevoir :** tête de sapajou très simplifiée, dont la queue forme une bulle de message. Lisible à 16 pixels.
+- Coins arrondis, espaces généreux, une seule couleur d'accent. Le cuivre signale l'action principale ou ce qui est en direct, rien d'autre.
+- Animations de 120 à 220 ms, désactivées si le système demande moins de mouvement.
+- Chaque écran prévoit ses états vide, chargement, hors ligne et erreur.
+- Texte agrandissable à 200 %, navigation complète au clavier, compatibilité avec les lecteurs d'écran.
+
+#### Maquettes à produire
+
+Messages ordinateur (sombre et clair), Code ordinateur, partage en cours, téléphone (liste, conversation, statuts), premier lancement, logo. Les images générées servent de **direction artistique** : elles sont ensuite redessinées par nous, car une image générée contient souvent des textes et des détails faux.
+
+### 8.10 Le framework graphique maison
+
+Il remplace SDL3 et Dear ImGui **par morceaux**, sans jamais bloquer le produit.
+
+| Étape | Contenu | Porte |
+|---|---|---|
+| A | Notre couche au-dessus d'ImGui : couleurs, composants, mise en page, animations | Aucun écran n'appelle ImGui directement |
+| B | Notre moteur de rendu : formes, images, ombres, texte | Même écran, rendu identique ou meilleur, à 60 images/s |
+| C | Texte complet : émojis, langues écrites de droite à gauche, saisie, sélection, lecteurs d'écran | Un parent écrit un message sans gêne |
+| D | Notre gestion des fenêtres et entrées, à la place de SDL3 | Windows, puis Linux, sans régression |
+
+L'étape C est la plus difficile, et c'est celle dont une messagerie dépend le plus. Tant qu'elle n'est pas franchie, les essais avec des personnes non techniques se font avec le client web. La commercialisation attend l'étape D, selon la décision 6.
+
+### 8.11 Roadmap révisée
+
+Elle remplace celle de la section 7. La règle des portes ne change pas.
+
+| Étape | Contenu | Porte |
+|---|---|---|
+| **0. Assainir** | CI, dépôt privé, titulaire et licence, vérification du nom, maquettes validées | CI verte sous Windows et Linux ; droits clarifiés |
+| **1. Prouver** | Partage actuel entre deux PC, puis cinq invités | Une personne extérieure teste une vraie application sans aide |
+| **2. Projet détecté** | Section 4 | Cinq services partagés en un clic, base inaccessible |
+| **3. Messagerie** | Serveur maison, comptes, contacts, historique, volet Messages, client web | Une famille l'utilise une semaine sans aide |
+| **4. En ligne** | Relais, partage d'écran, qualité automatique | Une session Cameroun – États-Unis de 30 minutes reste utilisable malgré une baisse de débit provoquée |
+| **5. Fichiers** | Transfert local et en ligne, terminal, reprise | 90 % du débit disponible ; 400 Mo/s sur une liaison de 5 Gbit/s ou plus |
+| **6. Vie quotidienne** | Statuts, appels, applications mobiles | Appel stable à quatre |
+| **7. Indépendance** | Framework maison, étapes B à D | SDL3 et ImGui retirés ; commercialisation possible |
+
+L'étape A du framework commence avec l'étape 3, pour ne pas écrire deux fois l'interface.
+
+### 8.12 Ce qui reste à trancher
+
+| Question | Pourquoi maintenant |
+|---|---|
+| Qui est le titulaire des droits ? | Bloque la licence |
+| Qui héberge et paie le serveur et le relais ? | Le partage d'écran en ligne consomme beaucoup de données |
+| Inscription par numéro, e-mail ou simple identifiant ? | Le numéro facilite la recherche d'amis, mais les SMS sont payants |
+| Quelles données garde le serveur, et combien de temps ? | Nécessaire avant d'accueillir de vrais utilisateurs |
+
+**Risque principal :** serveur, messagerie, vidéo, transfert et framework sont chacun un projet entier. Les mener tous à la fois est la façon la plus sûre de n'en finir aucun. L'ordre ci-dessus compte autant que les idées.

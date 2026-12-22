@@ -59,7 +59,7 @@ PLPT est conçu dès le départ pour trois modes de participation :
 2. **Collaboration sur une vue** : plusieurs participants observent la même page ; un seul contrôle l'interface à un instant donné, avec transfert explicite du contrôle.
 3. **Observation seule** : les invités visualisent sans envoyer d'événements de contrôle.
 
-Une messagerie intégrée accompagne chaque session : discussion générale, messages privés, présence, accusés de lecture, réactions, mentions, épinglage et remontée contextuelle d'anomalies. Le contenu de session est temporaire et conservé en mémoire par défaut.
+Une messagerie intégrée accompagne chaque session : discussion générale, messages privés, présence, accusés de lecture, réactions, mentions, épinglage et remontée contextuelle d'anomalies. Le contenu d'un partage est temporaire et conservé en mémoire par défaut ; les conversations entre comptes seront permanentes (ADR-020, non implémenté).
 
 Le projet est développé autour d'un cœur C++20, d'une interface SDL3 + Dear ImGui, d'adaptateurs natifs Windows/Linux, d'un moteur de découverte, d'un moteur de transport sécurisé, d'un gestionnaire de sessions, d'un moteur de rendu distant et d'un moteur de ressources. Le réseau local est la première cible. Le fonctionnement entre réseaux différents nécessitera ensuite une infrastructure de coordination et de relais contrôlée par le propriétaire du produit ; aucun service de tunnel tiers n'est retenu.
 
@@ -109,7 +109,7 @@ Faire d'une application locale une cible de test collaborative temporaire, acces
 3. **Rendu côté hôte par défaut.** Le navigateur de test s'exécute sur l'hôte ; l'invité reçoit des images/frames et envoie des événements d'interaction.
 4. **Autorisation explicite.** Aucun port ou service n'est partageable simplement parce qu'il a été détecté.
 5. **Moindre privilège.** PLPT fonctionne sous le compte utilisateur courant, sans élévation permanente.
-6. **Sessions temporaires.** Les clés, profils et contenus de session ont une durée de vie définie et un nettoyage vérifiable.
+6. **Partages temporaires, conversations permanentes.** Les clés, profils et contenus d'un partage ont une durée de vie définie et un nettoyage vérifiable. Les conversations entre comptes sont conservées jusqu'à leur suppression par l'utilisateur ([ADR-020](ADR/ADR-020-conversations-permanentes.md)). *Modifié le 22 décembre 2026.*
 7. **Réseau local d'abord.** La V1 doit fonctionner sans Internet, serveur central ni service de tunnel tiers sur un LAN compatible.
 8. **Multi-invités dès le socle.** Les sessions, le transport, les ressources et la messagerie ne seront pas conçus comme un simple tête-à-tête.
 9. **Standards pour les fondations.** Ne pas réinventer TCP/IP, les primitives cryptographiques, TLS, QUIC ou un navigateur Web complet.
@@ -280,7 +280,7 @@ Les exigences ci-dessous sont identifiées pour être testables. Une exigence ne
 | FR-MSG-004 | Gérer réponses, réactions, mentions et épinglage. | P1 |
 | FR-MSG-005 | Permettre un signalement d'anomalie contextualisé. | P0 |
 | FR-MSG-006 | Permettre d'attacher une capture uniquement après action explicite. | P1 |
-| FR-MSG-007 | Ne pas conserver le contenu des conversations après fermeture, sauf décision future explicite. | P0 |
+| FR-MSG-007 | Ne conserver après fermeture que les conversations entre comptes ; la discussion d'un invité sans compte reste temporaire (ADR-020). | P0 |
 | FR-MSG-008 | Ne pas autoriser les pièces jointes arbitraires en V1. | P0 |
 
 ## 5.5 Rendu distant
@@ -1337,7 +1337,7 @@ La V1 LAN n'est déclarée acceptable que lorsque les conditions suivantes sont 
 
 **À prouver :** choix de pile C++ et licences Windows/Linux.
 
-## ADR-008 — Messagerie mémoire-only
+## ADR-008 — Messagerie mémoire-only (modifiée par ADR-020)
 
 **Décision : VALIDÉ.** Chat dans la session, transport chiffré, aucune conservation durable par défaut ; l'hôte peut lire les messages dans V1.
 
