@@ -21,7 +21,7 @@ Le nœud a aussi été testé dans une version qui s'arrête au premier comporte
 **Non exécuté sur cet ordinateur :**
 
 - `build.bat` en entier, car il manque ici des paquets que je n'ai pas installés sans accord. Les mêmes fichiers ont été compilés par un autre script, avec les mêmes avertissements traités comme des erreurs. Le script lui-même reste à confirmer par les tests automatiques de GitHub.
-- La version Linux et l'analyse mémoire ASan.
+- La version Linux et l'analyse mémoire ASan : exécutées sur GitHub, voir plus bas.
 - Les suites `devlink-browser-tests`, `devlink-share-tests` et `devlink-desktop-e2e-tests` de l'ancien poste.
 
 Relancer les suites externes, en 45 secondes environ :
@@ -63,7 +63,7 @@ Sur cet ordinateur, c'est le disque qui limite. Un câble réseau courant (1 Gb/
 
 Avant ce travail, ils échouaient sous Windows et Linux :
 
-- **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`.
+- **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`. **Tout passe maintenant** ([exécution du commit 2483f51](https://github.com/MONST-CODE/Local-test-share/actions/runs/51169190489)) : analyse mémoire ASan et UBSan, versions debug et optimisée, archive finale.
 - **Windows :** GitHub installe la dernière version de SDL3 alors que le script exige une version précise. La correction est prête dans [tests-github.patch](tests-github.patch), mais **pas encore active** : GitHub refuse la modification de ce fichier sans une autorisation « workflow » que seul le propriétaire du compte peut donner. D'ici là, les tests Windows continueront d'échouer à cette étape.
 
 Les nouvelles suites C++ sont ajoutées aux deux scripts. Les suites Node.js le seront par le même correctif. Pour l'activer, après avoir donné l'autorisation :
