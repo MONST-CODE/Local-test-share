@@ -2,6 +2,8 @@
 
 Date : 22 décembre 2026. Statut : base de discussion, aucune ligne de code n'a été modifiée. État décrit : `main` après la fusion de la PR #8 (`1fd7f73`).
 
+> **Décisions prises :** la [section 8](#8-nouveau-volet--lidéologie-et-les-décisions) fixe la vision, le nom, la licence et la roadmap révisée. Elle prévaut sur les sections 1 à 7, conservées comme analyse de départ.
+
 **Sources.** Code de `main` (`1fd7f73`), API GitHub du jour (étoiles, licences, activité), README des projets cités. Les concurrents ont été étudiés par leur documentation, pas par un audit de leur code. DevLink n'a été ni compilé ni lancé pour cette étude.
 
 ## 1. L'essentiel
@@ -212,6 +214,8 @@ Chaque étape a une **porte** : on ne passe à la suivante que si elle est franc
 
 ### Décisions à prendre
 
+*Tranchées depuis : voir 8.2.*
+
 | # | Décision | Recommandation |
 |---|---|---|
 | 1 | Temporaire ou permanent ? | **Les deux** : partage d'application temporaire, conversations permanentes. Le document maître doit le dire |
@@ -229,3 +233,210 @@ Chaque étape a une **porte** : on ne passe à la suivante que si elle est franc
 | Coût et abus d'un relais public | Direct d'abord, quotas, auto-hébergement |
 | Modération dès qu'il y a du public | Rester sur invitation jusqu'à l'étape 5 |
 | Piik ou Sharkord ajoutent le partage de projet local | Avancer vite sur les étapes 2 et 3 |
+
+## 8. Nouveau volet : l'idéologie et les décisions
+
+Ajouté le 22 décembre 2026, d'après les décisions du porteur du projet. **En cas de contradiction, cette section remplace les sections 1 à 7.** Toujours aucun code à ce stade.
+
+### 8.1 L'idée
+
+> **Tatou. Parle à tes proches. Montre ce que tu construis.**
+
+1. **La conversation d'abord.** L'application s'ouvre sur les messages. Une mère, un père ou un ami s'en sert sans rien apprendre.
+2. **La puissance à un clic.** Le volet Code donne aux développeurs le partage, les ports, les fichiers et le terminal. Il ne gêne jamais ceux qui n'en ont pas besoin.
+3. **Une connexion faible n'est pas une excuse.** L'application est conçue pour Douala avant de l'être pour la fibre.
+4. **Notre produit, notre code.** L'expérience, le protocole et le serveur nous appartiennent.
+5. **Rien ne sort sans accord.** Ni un port, ni un écran, ni un fichier.
+
+### 8.2 Décisions prises
+
+| # | Sujet | Décision |
+|---|---|---|
+| 1 | Durée | Partage d'application **temporaire**, conversations **permanentes**. Le document maître doit être modifié en ce sens |
+| 2 | Interface | Moteur C++ pour l'ordinateur, **supérieur au web**. Client web construit sur le même cœur C++ (8.6) |
+| 3 | Messagerie | **Serveur maison**, protocole propriétaire. Matrix est abandonné |
+| 4 | Licence | **Propriétaire**, tous droits réservés |
+| 5 | Nom | **Tatou**, nom de travail à confirmer (8.3) |
+| 6 | Modèle | **Telegram** pour la messagerie, **WhatsApp** pour les statuts seulement |
+| 7 | Interface graphique | SDL3 et ImGui pour débuter, puis **framework maison** (8.9) |
+
+*Matrix, pour mémoire :* un standard ouvert de messagerie, où des serveurs indépendants se parlent entre eux, un peu comme l'e-mail. Il aurait fait gagner du temps, mais le protocole n'aurait pas été le nôtre.
+
+### 8.3 Le nom : Tatou
+
+- **Un animal, qui finit en « ou »**, court, facile à dire et à écrire.
+- **Il a du sens :** le tatou porte une carapace, donc la protection. À l'oreille, c'est aussi « t'as tout » : messages, appels, partage et code au même endroit.
+- **Il donne un logo :** une carapace à bandes, dans le cuivre de l'identité actuelle.
+- **Il donne des commandes :** `tatou share 3000`, `tatou send`.
+
+| Nom | Domaines vérifiés le 22 décembre 2026 | Avis |
+|---|---|---|
+| **Tatou** | `tatou.chat` sans enregistrement trouvé ; `tatou.app` pris | **Choix proposé** |
+| Sapajou (un singe) | `sapajou.app` sans enregistrement trouvé ; `sapajou.com` pris | Second choix, plus rare mais plus long |
+| Hibou | `hibou.app` et `hibou.chat` pris | Écarté |
+| Gnou | `gnou.app` sans enregistrement trouvé | Confusion avec GNU |
+
+**Réserve :** un logiciel nommé « Tātou », apparemment lié à la paie, existe déjà. Avant toute communication, il faut une recherche de marque (OAPI pour le Cameroun, INPI et EUIPO pour l'Europe, USPTO pour les États-Unis). Le dépôt et le code gardent leur nom actuel jusque-là.
+
+### 8.4 Propriétaire : ce que cela implique
+
+**Ce que dira la licence.** Tous droits réservés. Sans accord écrit, il est interdit d'utiliser, de copier, de modifier, de distribuer ou de revendre le code ou le produit, même pour un usage personnel. Les utilisateurs de l'application recevront un droit d'usage séparé (conditions d'utilisation). Le texte final doit être relu par un juriste.
+
+**Ce qui s'écrit chez nous et ce qui ne s'écrit pas**
+
+| À nous | Jamais réécrit |
+|---|---|
+| Interface et identité | Algorithmes de chiffrement et TLS |
+| Protocole, serveur, synchronisation | Codecs vidéo et audio |
+| Détection de projet et garde réseau | Pilotes et fonctions du système |
+| Moteur de qualité adaptative, transfert de fichiers | Moteur de navigateur (WebView2) |
+| Framework graphique, à terme | |
+
+Écrire son propre chiffrement ne rendrait pas le produit plus propriétaire, seulement plus fragile. Signal et WhatsApp reposent eux aussi sur des primitives publiques.
+
+**Règles**
+- Les projets de la section 3 servent à comprendre et à comparer. **On n'en copie pas le code**, même sous MIT.
+- Aucune dépendance GPL ou AGPL. MIT, BSD, zlib et Apache-2.0 sont compatibles avec un produit vendu, à condition de garder leurs mentions : `third_party/licenses` doit rester.
+- SDL3 (zlib) et ImGui (MIT) **permettent déjà la vente**. Le framework maison est un choix de qualité et d'indépendance, pas une obligation légale.
+- Chaque contributeur doit céder ses droits par écrit, sinon le code n'appartient pas clairement au projet. La provenance du code généré par IA est à documenter.
+
+**Passer le dépôt en privé.** Seul un administrateur du dépôt, donc MONST-CODE, peut le faire : *Settings → General → Danger Zone → Change repository visibility → Make private*.
+- Avant : inviter les contributeurs, chercher d'éventuels secrets dans l'historique.
+- Effets : étoiles et abonnés perdus ; la protection des branches peut demander une offre payante ; les exécutions CI sont soumises à un quota.
+- Limite : **les copies déjà faites ne disparaissent pas**, et un fork public resterait public.
+- À faire tôt : cette stratégie est elle-même lisible par tous tant que le dépôt est public.
+
+### 8.5 L'interface : deux volets
+
+Un sélecteur en haut à gauche, toujours au même endroit : **Messages** (par défaut) et **Code**. Même compte, mêmes contacts, mêmes conversations. Les noms, chiffres et contenus des maquettes sont des exemples.
+
+**Volet Messages**
+
+![Volet Messages : statuts, dossiers, conversations et carte d'application en direct](maquettes/messages.png)
+
+| Repris de Telegram | Repris de WhatsApp | Propre à Tatou |
+|---|---|---|
+| Dossiers, recherche rapide | Statuts de 24 h | **Message vivant** : une application en direct dans la conversation |
+| Groupes, canaux, réponses, réactions | | Écran partagé depuis n'importe quelle conversation |
+| Synchronisation entre appareils | | Espace projet relié au volet Code |
+| Notes pour soi, gros fichiers | | |
+
+On reprend des **usages**, pas les écrans, les icônes ni le code de ces produits.
+
+**Volet Code**
+
+![Volet Code : projet partagé, services détectés, invités, qualité et terminal](maquettes/code.png)
+
+À gauche les projets, outils et salons. Au centre l'application partagée et le terminal. À droite ce qui est ouvert, ce qui reste privé, qui regarde et avec quelle qualité. « Arrêter » est toujours visible.
+
+**Mobile**
+
+![Mobile : liste des conversations et application partagée](maquettes/mobile.png)
+
+Un parent peut masquer l'onglet Code. Un invité voit « Connexion moyenne », jamais des mégabits.
+
+**Règles visuelles :** cuivre pour l'action, vert pour « en ligne » ou « en direct » uniquement, thèmes clair et sombre dans les deux volets, texte agrandissable, zones tactiles d'au moins 44 px, clavier et lecteur d'écran dès la conception.
+
+**À dessiner ensuite :** inscription, appel vidéo, publication d'un statut, envoi de fichier, autorisation d'un port, états vides et erreurs.
+
+### 8.6 Un seul cœur C++ pour tout
+
+| Couche | Ordinateur | Web | Mobile |
+|---|---|---|---|
+| Cœur : protocole, chiffrement, synchronisation, historique | C++ natif | **Même C++ compilé en WebAssembly** | Même C++ |
+| Affichage | SDL3 + ImGui, puis framework maison | Page web légère | À décider |
+| Réseau | Direct, local ou relais | WebRTC, WebSocket | Direct ou relais |
+
+Cela répond à la demande d'un « moteur » côté web : une règle s'écrit une fois. Le web garde des limites imposées par le navigateur : pas de détection des ports, pas de terminal, pas de découverte du réseau local.
+
+**La supériorité de l'application installée est donc naturelle :** héberger un partage, détecter un projet, transférer à pleine vitesse, encoder par la carte graphique, fonctionner sans Internet sur le réseau local. Le web sert à **rejoindre en un clic**, l'application à **tout faire**.
+
+### 8.7 Le serveur maison
+
+- **Rôle :** comptes, appareils, contacts, file des messages, notifications, mise en relation, relais. Écrit en C++, déployable par nous.
+- **Chiffrement de bout en bout par défaut** pour les conversations privées et les groupes : le serveur garde des messages qu'il ne peut pas lire. Chez Telegram, il est réservé aux « Secret Chats » : c'est un argument face à lui. Les canaux publics ne sont pas concernés.
+- **Prix à payer :** la recherche se fait sur l'appareil, et un nouvel appareil doit recevoir l'historique d'un ancien ou d'une sauvegarde chiffrée. Perdre tous ses appareils sans sauvegarde, c'est perdre l'historique.
+- **Méthode :** standard MLS (RFC 9420), bibliothèque reconnue, audit externe avant ouverture au public.
+- **Sans Internet :** sur un même réseau local, les messages passent directement d'un appareil à l'autre.
+- **À trancher :** identification par numéro de téléphone (simple pour la famille, coût des SMS) ou par nom d'utilisateur. Proposition : **nom d'utilisateur et QR code**, numéro facultatif.
+
+### 8.8 Du Cameroun aux États-Unis
+
+**Chemin :** connexion directe si possible, sinon relais. L'hôte n'a aucun port à ouvrir sur sa box.
+
+**La qualité s'adapte seule.** L'application mesure en continu débit, pertes et délai. Elle baisse vite et remonte prudemment, pour éviter l'effet yo-yo. Chaque invité reçoit sa propre qualité : le plus lent ne pénalise pas les autres.
+
+| Débit utile mesuré | Application ou code (texte net d'abord) | Vidéo ou animation (fluidité d'abord) |
+|---|---|---|
+| Moins de 0,3 Mb/s | Images fixes à chaque changement, voix gardée | Voix seule, proposée clairement |
+| 0,3 à 1 Mb/s | 720p, 5 images/s | 360p, 15 images/s |
+| 1 à 3 Mb/s | 1080p, 10 à 15 images/s | 480p à 720p, 24 images/s |
+| 3 à 8 Mb/s | 1080p, 30 images/s | 1080p, 30 images/s |
+| Plus de 8 Mb/s | 1440p et plus, 60 images/s | 1080p, 60 images/s |
+
+*Ce sont des paliers de départ, à corriger par des mesures.* **Ordre de sacrifice :** fluidité, puis définition, puis image. La voix et les clics passent toujours en premier.
+
+**Repère de terrain :** SpeedGeo indique pour le Cameroun environ 24 Mb/s en réception et 13 Mb/s en envoi (avril 2025 à mars 2026) ; DataReportal cite une médiane fixe de 11 Mb/s en réception. Un partage 1080p est donc réaliste, mais une moyenne cache les coupures. **La distance ajoute un délai qu'aucune optimisation ne supprime :** le curseur local doit réagir tout de suite, sans attendre le retour de l'image.
+
+### 8.9 Les fichiers : aussi vite que le matériel le permet
+
+Attention aux unités : 1 Go/s (gigaoctet) = 8 Gb/s (gigabit). **Aucun logiciel ne dépasse la carte réseau, le disque ou la ligne Internet.**
+
+| Situation | Plafond réaliste | 10 Go en |
+|---|---:|---:|
+| Demande « 10 Go/s » | Exige un lien de 80 Gb/s et des disques de centre de données | 1 s |
+| Demande « 400 Mo/s en local » | Exige un réseau **5 ou 10 Gb/s** et des SSD | 25 s |
+| Câble 1 Gb/s, le plus courant | Environ 110 Mo/s | 1 min 30 |
+| Câble 2,5 Gb/s | Environ 280 Mo/s | 36 s |
+| Wi-Fi récent, proche de la borne | 50 à 150 Mo/s, très variable | 1 à 3 min |
+| Internet à 13 Mb/s en envoi | Environ 1,6 Mo/s | 1 h 45 |
+
+**Notre promesse : au moins 90 % de ce que le lien permet**, donc 400 Mo/s et plus sur un réseau 5 ou 10 Gb/s. C'est exigeant, vérifiable et honnête.
+
+**Moyens :** blocs envoyés en parallèle, lecture et écriture asynchrones, chiffrement accéléré par le processeur, reprise après coupure, vérification d'intégrité, compression seulement si elle aide, blocs déjà reçus jamais renvoyés. Sur une ligne lente, ce sont la reprise et ces deux derniers points qui comptent.
+
+**Terminal :** `tatou send fichier --to paul`, `tatou receive`, `tatou share 3000`. Le destinataire accepte toujours. Aucune commande ne donne accès au terminal ou au disque d'un autre.
+
+### 8.10 Le framework maison
+
+Écrire un framework complet avant le produit pourrait arrêter le projet. Il doit **naître du produit** :
+
+1. **Isoler.** Les écrans n'appellent plus ImGui directement, mais notre propre couche (boutons, listes, bulles, thèmes).
+2. **Remplacer par morceaux.** Texte, listes longues, animations, puis rendu par la carte graphique. SDL3 reste pour les fenêtres et les entrées.
+3. **Retirer ImGui** quand plus aucun écran n'en dépend.
+4. **En faire un produit** seulement s'il a prouvé sa valeur dans Tatou.
+
+Points les plus durs : saisie de texte dans toutes les langues, emoji, lecteurs d'écran.
+
+**Objectifs à mesurer sur un PC modeste (4 Go de mémoire) :** ouverture en moins d'une seconde, moins de 150 Mo de mémoire en messagerie, 60 images/s au défilement, processeur presque au repos quand rien ne bouge.
+
+### 8.11 Roadmap révisée
+
+Les portes de la section 7 restent la règle : on n'avance pas tant que la précédente n'est pas franchie.
+
+| Étape | Contenu | Porte |
+|---|---|---|
+| **0. Assainir** | CI verte, licence propriétaire, dépôt privé, nom vérifié, document maître corrigé | Tests verts sous Windows et Linux, droits clairs |
+| **1. Prouver** | Partage entre deux vrais PC, puis cinq | Une personne extérieure réussit sans aide |
+| **2. Dessiner** | Parcours complets des deux volets, essais sur papier ou maquette | Un parent envoie un message et un statut sans explication |
+| **3. Messages** | Serveur maison, comptes, conversations chiffrées, images, couche graphique isolée | Une famille l'utilise une semaine |
+| **4. Code** | Projet détecté, fichiers, commandes `tatou` | Cinq services partagés en un clic, 90 % du débit local atteint |
+| **5. Internet** | Connexion directe et relais, qualité adaptative, client web | Une heure de partage Cameroun–États-Unis sans coupure |
+| **6. Étendre** | Statuts, voix, appels, mobile, canaux | Appel stable à quatre |
+| **7. Framework** | Retrait d'ImGui | Aucun écran n'en dépend |
+
+**Ordre assumé :** la messagerie passe avant Internet, car elle est l'écran par défaut. Le partage existe déjà et garde l'avance technique du projet.
+
+**Ce qui est repoussé volontairement :** boutique, grands serveurs publics, framework vendu séparément, agents IA. Discord se gagne groupe par groupe : une équipe de développeurs, puis ses clients, puis leurs proches.
+
+### 8.12 Ce qu'il reste à trancher
+
+| Question | Proposition |
+|---|---|
+| Le nom Tatou est-il retenu ? | Oui, sous réserve de la recherche de marque |
+| Qui détient les droits ? | Une personne ou une société, à nommer dans la licence |
+| Comment gagner de l'argent ? | Messagerie gratuite ; offre payante pour les développeurs (relais, durée, taille d'équipe) |
+| Qui paie les serveurs et relais ? | Budget à chiffrer avant l'étape 5 : un partage à 2 Mb/s consomme environ 0,9 Go par heure et par invité |
+| Données personnelles et modération | Règles, signalement et suppression de compte avant toute ouverture publique |
+
+**Sources du volet :** [Telegram, FAQ technique](https://core.telegram.org/techfaq), [Matrix](https://matrix.org/about), [visibilité d'un dépôt GitHub](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/setting-repository-visibility), [SpeedGeo Cameroun](https://www.speedgeo.net/statistics/cameroon), [DataReportal Cameroun 2026](https://datareportal.com/reports/digital-2026-cameroon), [Tātou](https://saasbrowser.com/ca/saas/472780/tatou). Domaines vérifiés par RDAP. Débits de fichiers calculés, pas mesurés.
