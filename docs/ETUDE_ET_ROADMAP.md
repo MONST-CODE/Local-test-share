@@ -1,19 +1,19 @@
 # DevLink : étude comparative et roadmap
 
-Date : 22 décembre 2026. Statut : base de discussion, aucune ligne de code n'a été modifiée. État décrit : la version de travail, c'est-à-dire le code de la PR #6 (`f2fa9be`, branche `arena/125b0385-local-test-share`). Sa fusion dans `main` a été annulée le 22 décembre 2026 : `main` est resté à la version précédente (`1e12c08`).
+Date : 22 décembre 2026. Statut : base de discussion, aucune ligne de code n'a été modifiée. État décrit : `main` après la fusion de la PR #8 (`1fd7f73`).
 
-**Sources.** Code de la version de travail (`f2fa9be`) et de `main` (`1e12c08`), API GitHub du jour (étoiles, licences, activité), README des projets cités. Les concurrents ont été étudiés par leur documentation, pas par un audit de leur code. DevLink n'a été ni compilé ni lancé pour cette étude.
+**Sources.** Code de `main` (`1fd7f73`), API GitHub du jour (étoiles, licences, activité), README des projets cités. Les concurrents ont été étudiés par leur documentation, pas par un audit de leur code. DevLink n'a été ni compilé ni lancé pour cette étude.
 
 ## 1. L'essentiel
 
-1. **La base technique est réelle, mais elle n'est pas dans `main`.** Partage par WebView2, TLS 1.3 et messagerie par salons sont dans la version de travail. Dans `main`, l'interface ne correspond pas au moteur, le chat n'envoie rien et l'image distante est simulée. La CI de la version de travail échoue et aucun essai entre deux machines n'est rapporté.
+1. **La base technique est réelle, mais pas encore prouvée.** Partage par WebView2, TLS 1.3 et messagerie par salons sont dans `main` depuis la fusion de la PR #8. Mais la CI échoue et aucun essai entre deux machines n'est rapporté.
 2. **Le problème des ports multiples a une bonne solution, et une partie du code existe déjà** (section 4).
 3. **Un « Discord open source » de plus ne suffira pas.** Sharkord, Piik et Haven occupent déjà cette place. Aucun des projets étudiés ne met en avant « je montre mon application locale, avec toutes ses dépendances, à quelqu'un qui n'installe rien, et on en parle au même endroit ». C'est là que DevLink peut être unique.
 4. **La vision famille + développeurs contredit le document maître actuel**, qui décrit un outil temporaire, sur réseau local, sans conservation des messages. Il faut trancher avant de coder (section 7).
 
 ## 2. Où en est DevLink
 
-| Domaine | Version de travail | Reste à faire |
+| Domaine | État dans `main` | Reste à faire |
 |---|---|---|
 | Détection des ports et processus | Présent | Relier plusieurs services en un projet |
 | Chat de session | Salons, messages privés, réponses, réactions, mentions, édition, épinglage, indicateur de saisie | Images, accusés de lecture, recherche |
@@ -184,7 +184,7 @@ Viser d'emblée tous les utilisateurs de Discord n'est pas réaliste : les gens 
 **À ne pas faire**
 - Accès au terminal, au disque ou au bureau complet de l'hôte.
 - Exposition d'une base de données aux invités.
-- Cryptographie maison. Le canal encore présent dans `main`, supprimé de la version de travail, réutilise la même suite de chiffrement tous les 32 octets : c'est un bon exemple du risque.
+- Cryptographie maison. L'ancien canal, supprimé depuis, réutilisait la même suite de chiffrement tous les 32 octets : c'est un bon exemple du risque.
 - Copie de code GPL ou AGPL sans décision de licence.
 - Clone complet de Discord (boutique, statuts animés, grands serveurs publics) : beaucoup d'effort, aucune différence.
 
@@ -192,7 +192,7 @@ Viser d'emblée tous les utilisateurs de Discord n'est pas réaliste : les gens 
 
 Chaque étape a une **porte** : on ne passe à la suivante que si elle est franchie. Pas de dates : elles dépendent de l'équipe, que cette étude ne connaît pas.
 
-**Étape 0 : assainir.** Réparer la CI, décider du retour de la version de travail dans `main`, choisir une licence, mettre à jour les notes de version et le document maître.
+**Étape 0 : assainir.** Réparer la CI, choisir une licence, mettre à jour les notes de version et le document maître.
 *Porte : `main` compile, CI verte sous Windows et Linux.*
 
 **Étape 1 : prouver.** Essai réel entre deux PC, puis avec cinq invités.
