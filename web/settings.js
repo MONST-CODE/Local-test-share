@@ -6,7 +6,7 @@ import { bytes, economy, pref } from './net.js';
 
 const setPref = (k, v) => localStorage.setItem('ldv.' + k, v ? '1' : '0');
 const look = { get theme() { return localStorage.getItem('ldv.theme') || 'auto'; }, set theme(v) { if (v === 'auto') localStorage.removeItem('ldv.theme'); else localStorage.setItem('ldv.theme', v); window.ldvLook(); } };
-const host = window.chrome?.webview; // présent seulement dans l'application Windows.
+const host = () => window.chrome?.webview; // présent seulement dans l'application Windows.
 
 export const makeSettings = ctx => {
   const { S, run, link, me, user, face, title, convs, close } = ctx;
@@ -45,7 +45,7 @@ export const makeSettings = ctx => {
 
   const bell = () => {
     const el = page('Notifications', 'Les sons et les alertes se règlent sur chaque appareil. Le silence d’une conversation suit ton compte partout.');
-    const state = () => host ? 'granted' : 'Notification' in window ? Notification.permission : 'none';
+    const state = () => host() ? 'granted' : 'Notification' in window ? Notification.permission : 'none';
     const top = h('div'), draw = () => { const p = state(); top.replaceChildren(box('Sur cet appareil', null,
       p === 'default' && h('.line', null, h('.g', null, 'Ton navigateur demande ton accord pour afficher des alertes.'), btn('Autoriser', () => Notification.requestPermission().then(draw))),
       p === 'denied' && h('p.warn', null, 'Les alertes sont bloquées par ton navigateur. Autorise-les dans les réglages du site, à gauche de l’adresse.'), p === 'none' && h('p.lead', null, 'Ce navigateur n’affiche pas d’alertes.'),
@@ -91,13 +91,13 @@ export const makeSettings = ctx => {
       const r = await link.ask('devices'); if (r.err) return out.replaceChildren(box(null, r.err)); const here = r.list.find(d => d.here), rest = r.list.filter(d => !d.here).sort((a, b) => b.seen - a.seen);
       const when = t => t ? 'Vu ' + (day(t) === 'Aujourd’hui' ? 'aujourd’hui à ' + hour(t) : day(t) === 'Hier' ? 'hier' : 'le ' + new Date(t).toLocaleDateString('fr', { day: 'numeric', month: 'long' })) : 'Connecté avant cette version';
       const line = d => h('.line', null, icon(/Android|iPhone|iPad/.test(d.name) ? 'phone' : 'screen'), h('.g', null, h('b', null, d.name), h('small', null, d.here ? 'Connecté en ce moment' : when(d.seen))), !d.here && btn('Déconnecter', async () => { const x = await run('device.off', { device: d.id }, d.name + ' est déconnecté'); if (!x.err) load(); }, 'q'));
-      out.replaceChildren(h('.stack', null, box('Cet appareil', null, here && line(here), !host && h('.acts', null, btn('Se déconnecter ici', () => { const d = dialog('Se déconnecter ?', h('p.lead', null, S.owner ? 'Pour revenir, relance LDEVLINK237 sur cet ordinateur.' : 'Pour revenir, il te faudra un code depuis un autre de tes appareils. Sans autre appareil connecté, tu perds l’accès à ce compte.'), h('.acts', null, btn('Se déconnecter', () => { d.close(); ctx.logout(); }, 'd'), btn('Annuler', () => d.close(), 'q'))); }, 'd'))),
+      out.replaceChildren(h('.stack', null, box('Cet appareil', null, here && line(here), !host() && h('.acts', null, btn('Se déconnecter ici', () => { const d = dialog('Se déconnecter ?', h('p.lead', null, S.owner ? 'Pour revenir, relance LDEVLINK237 sur cet ordinateur.' : 'Pour revenir, il te faudra un code depuis un autre de tes appareils. Sans autre appareil connecté, tu perds l’accès à ce compte.'), h('.acts', null, btn('Se déconnecter', () => { d.close(); ctx.logout(); }, 'd'), btn('Annuler', () => d.close(), 'q'))); }, 'd'))),
         box('Autres appareils', rest.length ? null : 'Ton compte n’est ouvert nulle part ailleurs.', rest.map(line), h('.acts', null, btn('Ajouter un appareil', ctx.device, '', 'plus'), rest.length > 1 && btn('Déconnecter tous les autres', async () => { const x = await run('devices.off', {}, 'Les autres appareils sont déconnectés'); if (!x.err) load(); }, 'd')))));
     }; load(); return el;
   };
 
   const advanced = () => {
-    const el = page('Avancé'), out = h('div'); el.firstChild.append(out, box('Version', null, val('LDEVLINK237', S.version), val('Interface', host ? 'Application Windows' : 'Navigateur')));
+    const el = page('Avancé'), out = h('div'); el.firstChild.append(out, box('Version', null, val('LDEVLINK237', S.version), val('Interface', host() ? 'Application Windows' : 'Navigateur')));
     const load = async () => {
       if (!S.owner) return out.replaceChildren(box('Réseau', 'Ces réglages se font sur l’ordinateur qui héberge le groupe.', val('Hébergé à', location.host)));
       const o = await link.ask('own.info'); if (o.err) return out.replaceChildren(box('Réseau', o.err)); const folder = (t, p, what) => h('.line', null, h('.g', null, t, h('.path', null, /^[A-Z]:/i.test(p) ? p.replaceAll('/', '\\') : p)), o.open && btn('Ouvrir', () => run('own.open', { what }), 'q'));

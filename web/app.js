@@ -32,7 +32,7 @@ const ask = (path, body, head, text) => {
 const enter = t => { setToken(t); history.replaceState(null, '', '/'); start(); };
 const manual = why => {
   const code = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, placeholder: 'XXXX-XXXX-XXXX-XXXX', maxLength: 24 }), err = h('p.warn', { role: 'alert' }, why || '');
-  gate('Entre ton code d’invitation', 'La personne qui t’invite le voit sous son code QR. Tu peux aussi scanner ce code QR avec l’appareil photo.', { fields: [h('label.f', null, 'Code', code), err, h('button.btn', null, 'Continuer'), host && btn('Ouvrir mon compte sur cet ordinateur', () => host.postMessage({ t: 'home' }), 'q')], submit: e => { e.preventDefault(); join(code.value); } }); code.focus();
+  gate('Entre ton code d’invitation', 'La personne qui t’invite le voit sous son code QR. Tu peux aussi scanner ce code QR avec l’appareil photo.', { fields: [h('label.f', null, 'Code', code), err, h('button.btn', null, 'Continuer'), host() && btn('Ouvrir mon compte sur cet ordinateur', () => host().postMessage({ t: 'home' }), 'q')], submit: e => { e.preventDefault(); join(code.value); } }); code.focus();
 };
 const join = async code => {
   const r = await post('/api/join', { code }); if (r.token) return enter(r.token);
@@ -69,13 +69,13 @@ const notify = m => {
   if (away) alertUser(title(c), pref('peek') ? preview(m) : 'Nouveau message', m.conv);
 };
 // L'application Windows affiche l'alerte elle-même ; un navigateur demande l'accord.
-const host = window.chrome?.webview;
+// Le lien avec la fenêtre Windows peut arriver après la page : on le cherche à chaque usage.
+const host = () => { const w = window.chrome?.webview; if (w && !host.on) { host.on = true; w.addEventListener('message', e => { if (e.data?.t === 'open' && ui && S.convs.has(e.data.conv)) go(e.data.conv); }); ldvLook(); } return w; };
 const alertUser = (head, body, conv) => {
-  if (!pref('alert')) return; if (host) return host.postMessage({ t: 'notify', head, body: body.slice(0, 200), conv });
+  if (!pref('alert')) return; if (host()) return host().postMessage({ t: 'notify', head, body: body.slice(0, 200), conv });
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   try { const n = new Notification(head, { body, tag: 'c' + conv, icon: '/icon.svg' }); n.onclick = () => { focus(); go(conv); n.close(); }; } catch { /* certains téléphones le refusent hors d'une application installée */ }
 };
-host?.addEventListener('message', e => { if (e.data?.t === 'open' && ui && S.convs.has(e.data.conv)) go(e.data.conv); });
 let audio, rang = 0; const chime = () => {
   if (Date.now() - rang < 1500) return; rang = Date.now(); // une rafale ne sonne qu'une fois.
   try { audio ??= new AudioContext(); audio.resume?.(); const t = audio.currentTime + .02; for (const [f, d] of [[660, 0], [880, .09]]) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.12, t + d + .012); g.gain.exponentialRampToValueAtTime(.0001, t + d + .22); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + .25); } } catch { /* son indisponible */ }
@@ -134,7 +134,7 @@ const keep = () => { if (S.open && ui?.text && !S.edit) S.drafts.set(S.open, ui.
 const recent = () => [...S.convs.values()].sort((a, b) => last(b) - last(a));
 const last = c => { let t = c.id; for (const m of list(c.id).values()) if (m.id > t) t = m.id; return t; };
 
-const draw = bottom => { if (!ui) return; ui.net.hidden = link.up; if (ui.cut) ui.cut.hidden = link.up; drawSide(); drawMain(bottom); const n = unread(); document.title = (n ? `(${n}) ` : '') + 'LDEVLINK237'; if (host && ui.told !== n) { ui.told = n; host.postMessage({ t: 'unread', n }); } };
+const draw = bottom => { if (!ui) return; ui.net.hidden = link.up; if (ui.cut) ui.cut.hidden = link.up; drawSide(); drawMain(bottom); const n = unread(); document.title = (n ? `(${n}) ` : '') + 'LDEVLINK237'; if (host() && ui.told !== n) { ui.told = n; host().postMessage({ t: 'unread', n }); } };
 const unread = () => [...S.convs.values()].reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0);
 const gist = m => preview(m, true);
 const preview = (m, bare) => {

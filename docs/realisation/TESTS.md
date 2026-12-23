@@ -39,8 +39,8 @@ Sur le même ordinateur, en version de débogage :
 | `node_store_tests` | Avec les profils, appareils, silence et verrou | 5 cas, 130 contrôles, 0 échec |
 | `node_fuzz_tests` | Avec les nouveaux événements dans le journal abîmé | 5 cas, 7 contrôles, 0 échec |
 | `node_test.mjs` | Avec les attaques sur les profils et appareils | 184 contrôles, 0 échec |
-| `settings_test.mjs` | Chaque rubrique et chaque écran, en clair et en sombre : contraste, débordements, boutons sans nom | 171 contrôles, 0 échec |
-| `window_test.mjs` | La vraie fenêtre : ouverture, deuxième lancement, alerte, thème, sorties interdites, arrêt, retour | 16 contrôles, 0 échec, 8 passages sur 8 |
+| `settings_test.mjs` | Chaque rubrique et chaque écran, en clair et en sombre : contraste, débordements, boutons sans nom, texte à 150 % | 177 contrôles, 0 échec |
+| `window_test.mjs` | La vraie fenêtre : ouverture, deuxième lancement, alerte, thème, sorties interdites, arrêt, retour | 17 contrôles, 0 échec, 8 passages sur 8 |
 
 L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre et la fermeture vers l'horloge ont été vérifiées à part. **La bulle d'alerte de Windows et le menu près de l'horloge n'ont pas été vérifiés à l'œil.**
 
@@ -58,6 +58,7 @@ L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre e
 | Ancien poste : l'hôte refusait un invité quand sa présentation et le début du chiffrement arrivaient ensemble | La vidéo ne démarrait jamais, selon quelques millisecondes de hasard | L'hôte lit exactement la présentation et laisse la suite au chiffrement |
 | Demander l'ouverture d'un dossier inconnu ouvrait celui de réception | Sans danger, mais trop permissif | Seuls deux noms sont acceptés |
 | La fenêtre reprenait le clavier à chaque redimensionnement | Une touche pouvait se perdre | Le clavier n'est pris que lorsque Windows le donne |
+| Sur un petit téléphone, un texte agrandi faisait sortir la page « Données et stockage » de l'écran | Texte coupé à droite, vu d'abord par GitHub sous Linux | Les colonnes ne dépassent plus l'écran |
 | « Automatique » était coupé dans le choix du thème sur téléphone | Texte illisible | Choix empilés sur petit écran |
 | Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |
 
