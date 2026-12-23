@@ -97,6 +97,9 @@ public:
     // Next complete record body, if any.
     std::optional<std::vector<std::uint8_t>> next();
     std::size_t buffered() const { return buffer_.size() - offset_; }
+    // Bytes still missing from the current record (its length first, then its
+    // body). Reading at most this many never consumes what follows the record.
+    std::size_t wanted() const;
     // True once an invalid length was seen: the stream must be closed.
     bool failed() const { return failed_; }
 private:

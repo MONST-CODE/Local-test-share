@@ -204,6 +204,14 @@ Result<void> RecordAssembler::feed(std::span<const std::uint8_t> bytes) {
     return Result<void>::success();
 }
 
+std::size_t RecordAssembler::wanted() const {
+    if (failed_) return 0;
+    if (buffered() < 4) return 4 - buffered();
+    const auto* p = buffer_.data() + offset_;
+    const std::size_t n = (std::size_t{p[0]} << 24) | (std::size_t{p[1]} << 16) | (std::size_t{p[2]} << 8) | p[3];
+    return buffered() >= 4 + n ? 0 : 4 + n - buffered();
+}
+
 std::optional<std::vector<std::uint8_t>> RecordAssembler::next() {
     if (buffered() < 4) return std::nullopt;
     const auto* p = buffer_.data() + offset_;

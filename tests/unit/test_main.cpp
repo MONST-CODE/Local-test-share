@@ -1590,6 +1590,19 @@ static void share_media_records_are_bounded() {
     CHECK_EQ(decoded.value().session, 5U);
     CHECK_EQ(decoded.value().participant, 9U);
     CHECK(!decode_hello(std::vector<std::uint8_t>{1, 0, 0}));
+    // Hello and TLS bytes glued together: wanted() stops exactly after the hello.
+    auto glued = hello;
+    glued.insert(glued.end(), {0x16, 0x03, 0x01, 0x02});
+    RecordAssembler exact(kMaxHelloRecord);
+    std::size_t taken = 0;
+    for (int i = 0; i < 8 && exact.wanted() > 0; ++i) {
+        const std::size_t n = std::min(exact.wanted(), glued.size() - taken);
+        REQUIRE(exact.feed(std::span<const std::uint8_t>(glued.data() + taken, n)));
+        taken += n;
+    }
+    CHECK_EQ(taken, hello.size());
+    CHECK(exact.next().has_value());
+    CHECK_EQ(exact.buffered(), 0U);
     // A length beyond the bound fails BEFORE any allocation and poisons the stream.
     RecordAssembler bounded(64);
     const std::uint8_t huge[] = {0x7F, 0xFF, 0xFF, 0xFF, 1};

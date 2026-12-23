@@ -257,17 +257,16 @@ struct ShareHost::Impl {
         const auto deadline = SteadyClock::now() + 3s;
         while (!body && SteadyClock::now() < deadline && !stopping.load()) {
             if (!wait_io(static_cast<std::intptr_t>(sock.native()), false, 100ms)) continue;
-            auto got = sock.receive(std::span<std::uint8_t>(buf.data(), buf.size()));
+            // Never read past the hello: an honest guest starts TLS right behind it,
+            // and both often arrive together. The rest stays in the socket for TLS.
+            auto got = sock.receive(std::span<std::uint8_t>(buf.data(), std::min(buf.size(), assembler.wanted())));
             if (!got) {
                 if (got.error().code == ErrorCode::WouldBlock) continue;
                 break;
             }
             if (got.value() == 0) break;
-            // Only the hello may arrive before TLS: never read past it.
             if (!assembler.feed(std::span<const std::uint8_t>(buf.data(), got.value()))) break;
             body = assembler.next();
-            if (body && assembler.buffered() != 0) body.reset(); // bytes after hello: refuse
-            if (!body && assembler.buffered() > kMaxHelloRecord) break;
         }
         if (!body) { count_failure(addr); return; }
         auto hello = decode_hello(*body);

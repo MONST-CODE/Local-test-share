@@ -6,6 +6,7 @@
 // host SharePolicy. Loopback is NOT a LAN qualification (see
 // docs/reports/REAL_LAN_QUALIFICATION.md); it proves the pipeline is complete.
 // Exit 77 = SKIP (no WebView2 runtime / no TLS runtime): never a PASS.
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <memory>
@@ -92,7 +93,7 @@ struct Guest {
     ShareGuest media;
     ParticipantId self{};
 
-    bool join(Host& host, const std::string& name) {
+    bool join(Host& host, const std::string& name, Port media_via = Port{0}) {
         control = std::make_unique<GuestClient>(clock);
         GuestConfig gc;
         gc.address = IpAddress::loopback(IpFamily::Ipv4);
@@ -113,6 +114,7 @@ struct Guest {
         ShareGuestConfig mc;
         mc.host = IpAddress::loopback(IpFamily::Ipv4);
         mc.offer = *offer;
+        if (media_via.value != 0) mc.offer.port = media_via.value;
         mc.session = SessionId{snap->session_id};
         mc.self = self;
         if (!media.start(mc)) return false;
@@ -319,6 +321,79 @@ void mode_a_independent_contexts_per_guest() {
     CHECK(host.share->context_of(a.self).value == 0);
 }
 
+// A slow host or network delivers the hello and the start of TLS in ONE read.
+// The relay below forces it: it holds the first bytes, then sends them together.
+void media_channel_accepts_hello_glued_to_tls() {
+    Host host;
+    REQUIRE(host.start(ShareMode::Collaborative));
+    const auto loopback = IpAddress::loopback(IpFamily::Ipv4);
+    auto made = Socket::create(TransportProtocol::Tcp, IpFamily::Ipv4);
+    REQUIRE(made);
+    auto listener = std::move(made).value();
+    REQUIRE(listener.bind(loopback, Port{0}));
+    REQUIRE(listener.listen(1));
+    REQUIRE(listener.set_nonblocking(true));
+    const auto via = listener.bound_port();
+    REQUIRE(via);
+    const Port target{host.share->snapshot().media_port};
+    std::atomic<bool> over{false};
+    std::atomic<std::size_t> glued{0};
+    std::thread relay([&] {
+        const auto readable = [](Socket& s, std::chrono::milliseconds wait) {
+            PollEntry e;
+            e.socket = s.native();
+            e.want_read = true;
+            return poll_sockets(std::span<PollEntry>(&e, 1), wait) && e.readable;
+        };
+        const auto send_all = [](Socket& s, std::span<const std::uint8_t> data) {
+            while (!data.empty()) {
+                auto put = s.send(data);
+                if (!put || put.value() == 0) return false;
+                data = data.subspan(put.value());
+            }
+            return true;
+        };
+        while (!over && !readable(listener, 50ms)) {}
+        IpAddress from;
+        Port from_port;
+        auto accepted = listener.accept(&from, &from_port);
+        auto out = Socket::create(TransportProtocol::Tcp, IpFamily::Ipv4);
+        if (!accepted || !out) return;
+        auto guest = std::move(accepted).value();
+        auto up = std::move(out).value();
+        if (!connect_with_timeout(up, loopback, target, 2000ms)) return;
+        (void)guest.set_nonblocking(false);
+        (void)up.set_nonblocking(false);
+        (void)up.set_no_delay(true);
+        std::this_thread::sleep_for(500ms); // hello and ClientHello are both waiting now
+        std::vector<std::uint8_t> buf(64 * 1024);
+        bool first = true;
+        while (!over) {
+            if (readable(guest, 2ms)) {
+                auto got = guest.receive(buf);
+                if (!got || got.value() == 0) return;
+                if (first) { glued = got.value(); first = false; }
+                if (!send_all(up, std::span(buf).first(got.value()))) return;
+            }
+            if (readable(up, 2ms)) {
+                auto got = up.receive(buf);
+                if (!got || got.value() == 0) return;
+                if (!send_all(guest, std::span(buf).first(got.value()))) return;
+            }
+        }
+    });
+    Guest late;
+    const bool joined = late.join(host, "Lente", via.value());
+    CHECK(joined);
+    CHECK(glued > 64);
+    std::printf("EVIDENCE glued_first_read=%zu handshakes=%llu/%llu\n", glued.load(),
+        static_cast<unsigned long long>(host.share->snapshot().handshakes_ok),
+        static_cast<unsigned long long>(host.share->snapshot().handshakes_failed));
+    over = true;
+    relay.join();
+    late.stop();
+}
+
 void media_channel_refuses_hostile_peers() {
     Host host;
     REQUIRE(host.start(ShareMode::Collaborative));
@@ -514,6 +589,7 @@ int main() {
     CASE(mode_b_real_pipeline_two_guests_exclusive_control);
     CASE(mode_c_observe_only_refuses_input_server_side);
     CASE(mode_a_independent_contexts_per_guest);
+    CASE(media_channel_accepts_hello_glued_to_tls);
     CASE(media_channel_refuses_hostile_peers);
     CASE(share_refuses_unsafe_starts_and_cycles_cleanly);
     CASE(five_guests_collaborative_load);
