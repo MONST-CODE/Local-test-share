@@ -8,4 +8,5 @@ const [exe, shots] = process.argv.slice(2); if (!exe) { console.log('Usage: node
 const one = (name, ...args) => new Promise(done => { const p = spawn(process.execPath, ['--no-warnings', fileURLToPath(new URL(name + '.mjs', import.meta.url)), ...args]); let out = ''; p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('exit', code => { process.stdout.write(out); done({ name, code }); }); });
 const all = await Promise.all([one('qr_test'), one('node_test', exe), one('bad_network_test', exe), one('browser_test', exe, ...(shots ? [shots] : []))]);
 const bad = all.filter(x => x.code !== 0 && x.code !== 77), skip = all.filter(x => x.code === 77);
-console.log(`externes : ${all.length - bad.length - skip.length} suites réussies, ${skip.length} ignorées, ${bad.length} échecs` + (bad.length ? ' : ' + bad.map(x => x.name).join(', ') : '')); process.exit(bad.length ? 1 : 0);
+const sum = `externes : ${all.length - bad.length - skip.length} suites réussies, ${skip.length} ignorées, ${bad.length} échecs` + (bad.length ? ' : ' + bad.map(x => x.name).join(', ') : '') + (skip.length ? ' ; ignorées : ' + skip.map(x => x.name).join(', ') : '');
+console.log(sum); if (process.env.GITHUB_ACTIONS) console.log('::notice title=Messagerie::' + sum); process.exit(bad.length ? 1 : 0);

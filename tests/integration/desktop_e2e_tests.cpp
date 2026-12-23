@@ -129,8 +129,18 @@ public:
     // Lines safe to print: the invite line is never echoed.
     void dump(const char* who) {
         std::lock_guard l(mutex_);
-        for (const auto& line : lines_)
-            if (line.find("invite=") == std::string::npos) std::printf("  [%s] %s\n", who, line.c_str());
+        // Répétitions regroupées : GitHub coupe une annotation à 4 096 caractères.
+        std::string last;
+        std::size_t repeated = 0;
+        const auto flush = [&] { if (repeated > 0) std::printf("  [%s] (x%zu de plus)\n", who, repeated); repeated = 0; };
+        for (const auto& line : lines_) {
+            if (line.find("invite=") != std::string::npos || line.find("devlink-host-fixture:") != std::string::npos) continue;
+            if (line == last) { ++repeated; continue; }
+            flush();
+            std::printf("  [%s] %s\n", who, line.c_str());
+            last = line;
+        }
+        flush();
     }
     void kill() {
         if (process_) {
@@ -298,8 +308,8 @@ void shipped_desktop_host_and_guest_share_a_real_application() {
     CHECK_EQ(host_rc, 0);
     // Avant tout REQUIRE : un hôte qui ne s'arrête pas ne doit pas cacher les journaux.
     if (!streaming || !clicked || !text_ok || !square_ok || host_rc != 0) {
-        host.dump("host");
         guest.dump("guest");
+        host.dump("host");
     }
     std::string stopped;
     auto end = host.wait_line(std::regex(R"(devlink-host: stopped stage=.* contexts=(\d+)/(\d+))"), 5s, &stopped);

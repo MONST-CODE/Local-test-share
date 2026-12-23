@@ -2513,6 +2513,7 @@ struct Qualification {
     int input_wait_frames = 0;
     // commun
     double capture_after_s = -1.0;
+    std::string last_guest_status;
     std::string capture_path;
     bool captured = false;
     int capture_deferrals = 0;    // trames sans surface d'affichage sautees avant la capture
@@ -2627,10 +2628,11 @@ void qualification_tick(Qualification& q, AppState& app, const plpt::share::View
         const auto share = app.share->snapshot();
         std::uint64_t accepted = 0, rejected = 0;
         for (const auto& p : share.peers) { accepted += p.inputs_accepted; rejected += p.inputs_rejected; }
-        std::printf("devlink-host: peers=%zu controller=%llu inputs_accepted=%llu inputs_rejected=%llu contexts=%llu/%llu\n",
+        std::printf("devlink-host: peers=%zu controller=%llu inputs_accepted=%llu inputs_rejected=%llu contexts=%llu/%llu handshakes=%llu/%llu\n",
             share.peers.size(), static_cast<unsigned long long>(share.controller.value),
             static_cast<unsigned long long>(accepted), static_cast<unsigned long long>(rejected),
-            static_cast<unsigned long long>(share.contexts_created), static_cast<unsigned long long>(share.contexts_destroyed));
+            static_cast<unsigned long long>(share.contexts_created), static_cast<unsigned long long>(share.contexts_destroyed),
+            static_cast<unsigned long long>(share.handshakes_ok), static_cast<unsigned long long>(share.handshakes_failed));
         if (q.report_fixture) {
             // Diagnostic HOTE uniquement : lit le DOM du contexte partage.
             auto dom = app.share->evaluate_for_diagnostics(plpt::ParticipantId{},
@@ -2642,6 +2644,19 @@ void qualification_tick(Qualification& q, AppState& app, const plpt::share::View
         for (const auto& p : share.peers) connected = connected || p.media_connected;
         if (connected) q.saw_guest = true;
         if (q.exit_when_guests_gone && q.saw_guest && !connected) running = false;
+    }
+    if (q.join) {
+        // La raison exacte d'un flux absent : plan de contrôle, erreurs, canal média.
+        const auto control = app.guest ? app.guest->snapshot() : nullptr;
+        std::string why = control ? plpt::net::guest_phase_text(control->phase) : "aucune session";
+        if (control && control->media_offered) why += ", media offert";
+        if (app.media) why += ", media : " + app.media->snapshot().status;
+        for (const auto& e : app.guest_errors) why += ", erreur : " + e;
+        if (why != q.last_guest_status) {
+            std::printf("devlink-guest-status: t=%.1f %s\n", q.elapsed(), why.c_str());
+            std::fflush(stdout);
+            q.last_guest_status = std::move(why);
+        }
     }
     if (q.join && app.media) {
         const auto ms = app.media->snapshot();
