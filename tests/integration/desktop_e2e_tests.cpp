@@ -296,14 +296,15 @@ void shipped_desktop_host_and_guest_share_a_real_application() {
     // The guest left: the host stops by itself and destroys every context.
     const int host_rc = host.wait_exit(40s);
     CHECK_EQ(host_rc, 0);
+    // Avant tout REQUIRE : un hôte qui ne s'arrête pas ne doit pas cacher les journaux.
+    if (!streaming || !clicked || !text_ok || !square_ok || host_rc != 0) {
+        host.dump("host");
+        guest.dump("guest");
+    }
     std::string stopped;
     auto end = host.wait_line(std::regex(R"(devlink-host: stopped stage=.* contexts=(\d+)/(\d+))"), 5s, &stopped);
     REQUIRE(end);
     CHECK((*end)[1] == (*end)[2]);
-    if (!streaming || !clicked || !text_ok || !square_ok) {
-        host.dump("host");
-        guest.dump("guest");
-    }
 }
 #endif
 } // namespace
