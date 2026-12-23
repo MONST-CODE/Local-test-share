@@ -151,7 +151,7 @@ progress::-moz-progress-bar{background:var(--brand)}
 /* Volet Code et pages */
 .page{overflow-y:auto;height:100%;padding:28px clamp(16px,4vw,48px) 48px}
 .page>div{max-width:760px;display:grid;gap:22px}.page>div,.page .box,.page .stack{grid-template-columns:minmax(0,1fr)}
-.page h1{font-size:1.65rem}
+.page h1{font-size:min(1.65rem,8.5vw + 6px);overflow-wrap:anywhere;min-width:0}
 .lead{color:var(--soft);max-width:62ch}
 .stack{display:grid;gap:10px}
 .box{background:var(--panel);border-radius:16px;padding:16px 18px;display:grid;gap:12px}
@@ -288,4 +288,4 @@ summary::before{content:"";width:8px;height:8px;border-right:2px solid;border-bo
 .pill.mut{background:var(--field);color:var(--soft)}
 .row .p svg{width:18px;height:18px}
 .looks button{min-width:0}.demo{background:var(--mine);justify-self:start}.set .chips{padding:0 0 6px}.form .lead{margin-bottom:10px}
-@media (max-width:480px){.looks{grid-template-columns:1fr;gap:8px}.looks button{grid-template-columns:64px 1fr;align-items:center;justify-items:start;gap:14px;padding:8px}}
+@media (max-width:480px){.looks{grid-template-columns:1fr;gap:8px}.looks button{grid-template-columns:64px minmax(0,1fr);overflow-wrap:anywhere;align-items:center;justify-items:start;gap:14px;padding:8px}}

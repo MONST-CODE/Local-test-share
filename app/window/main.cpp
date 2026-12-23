@@ -101,6 +101,7 @@ struct App {
     UINT taskbar = 0;
     std::int64_t conversation = 0, unread = 0; // conversation de la dernière alerte.
     bool dark = false, browser = false, first = true, told = false, over = false;
+    int reloads = 0;
 #ifdef LDV_WEBVIEW
     ComPtr<ICoreWebView2Environment> environment;
     ComPtr<ICoreWebView2Controller> controller;
@@ -240,6 +241,26 @@ struct App {
     void use_browser() { browser = true; ShowWindow(hwnd, SW_HIDE); home(); balloon(L"LDEVLINK237 est ouvert dans ton navigateur", L"Pour une vraie fenêtre, installe « Microsoft Edge WebView2 Runtime ». Pour arrêter : clic droit sur cette icône, puis Quitter."); }
 
 #ifdef LDV_WEBVIEW
+    // Sur certaines machines, WebView2 ouvre parfois la page sans `chrome.webview` : les
+    // alertes et le thème ne nous parviendraient plus. On le vérifie, et on recharge.
+    void check_link() {
+        auto told_us = callback<ICoreWebView2ExecuteScriptCompletedHandler, HRESULT, LPCWSTR>(IID_ICoreWebView2ExecuteScriptCompletedHandler, [this](HRESULT hr, LPCWSTR result) -> HRESULT {
+            if (over || !view || FAILED(hr) || result == nullptr) return S_OK;
+            const bool linked = std::wstring_view(result) == L"true";
+            if (linked && reloads == 0) return S_OK;
+            std::ofstream(data / "fenetre-lien.txt", std::ios::app) << (linked ? "lien retrouve apres " : "lien absent, essai ") << reloads << '\n';
+            if (linked) reloads = 0;
+            else if (reloads < 3) {
+                // Un nouveau lien personnel, et une adresse différente : sinon WebView2 ne
+                // changerait que l'ancre, et le premier lancement perdrait son accès.
+                std::wstring link = wide(node->owner_link());
+                if (const auto hash = link.find(L'#'); hash != std::wstring::npos) link.insert(hash, L"?essai=" + std::to_wstring(++reloads));
+                view->Navigate(link.c_str());
+            } // au-delà, la page utilise les alertes du navigateur.
+            return S_OK;
+        });
+        view->ExecuteScript(L"!!(window.chrome&&window.chrome.webview)", told_us.Get());
+    }
     bool ours(const std::wstring& url) const { return url.starts_with(origin + L"/"); }
     bool create() {
         const HMODULE loader = LoadLibraryExW(L"WebView2Loader.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
@@ -264,6 +285,7 @@ struct App {
     void wire() {
         ComPtr<ICoreWebView2Settings> s;
         if (SUCCEEDED(view->get_Settings(s.GetAddressOf()))) {
+            s->put_IsWebMessageEnabled(TRUE);
             s->put_AreDevToolsEnabled(FALSE);
             s->put_IsStatusBarEnabled(FALSE);
             s->put_AreHostObjectsAllowed(FALSE);
@@ -282,6 +304,12 @@ struct App {
             if (!ours(url)) { a->put_Cancel(TRUE); open_link(url); } // cette fenêtre n'affiche que notre interface.
             return S_OK;
         }).Get(), &token);
+        view->add_NavigationCompleted(callback<ICoreWebView2NavigationCompletedEventHandler, ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*>(IID_ICoreWebView2NavigationCompletedEventHandler, [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* a) -> HRESULT {
+            BOOL good = FALSE;
+            a->get_IsSuccess(&good);
+            if (good) check_link();
+            return S_OK;
+        }).Get(), &token);
         view->add_NewWindowRequested(callback<ICoreWebView2NewWindowRequestedEventHandler, ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs*>(IID_ICoreWebView2NewWindowRequestedEventHandler, [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* a) -> HRESULT {
             LPWSTR raw = nullptr;
             BOOL clicked = FALSE;
@@ -298,7 +326,7 @@ struct App {
             a->get_Uri(&raw);
             a->get_PermissionKind(&kind);
             // Le micro et la caméra ne s'allument que sur un geste dans notre page.
-            const bool yes = ours(take(raw)) && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ);
+            const bool yes = ours(take(raw)) && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ || kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS);
             return a->put_State(yes ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
         }).Get(), &token);
         view->add_WebMessageReceived(callback<ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs*>(IID_ICoreWebView2WebMessageReceivedEventHandler, [this](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* a) -> HRESULT {
