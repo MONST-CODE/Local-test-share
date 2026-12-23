@@ -64,10 +64,6 @@ Sur cet ordinateur, c'est le disque qui limite. Un câble réseau courant (1 Gb/
 Avant ce travail, ils échouaient sous Windows et Linux :
 
 - **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`. **Tout passe maintenant** ([exécution du commit 2483f51](https://github.com/MONST-CODE/Local-test-share/actions/runs/51169190489)) : analyse mémoire ASan et UBSan, versions debug et optimisée, archive finale.
-- **Windows :** GitHub installe la dernière version de SDL3 alors que le script exige une version précise. La correction est prête dans [tests-github.patch](tests-github.patch), mais **pas encore active** : GitHub refuse la modification de ce fichier sans une autorisation « workflow » que seul le propriétaire du compte peut donner. D'ici là, les tests Windows continueront d'échouer à cette étape.
+- **Windows :** GitHub installait la dernière version de SDL3 alors que le script exige une version précise. La bonne version est maintenant installée, après contrôle de son empreinte. Résultat à consulter dans l'onglet *Actions* du dépôt.
 
-Les nouvelles suites C++ sont ajoutées aux deux scripts. Les suites Node.js le seront par le même correctif. Pour l'activer, après avoir donné l'autorisation :
-
-```bat
-git apply docs/realisation/tests-github.patch
-```
+Les nouvelles suites C++ sont lancées par les deux scripts, et les suites Node.js par GitHub directement.
