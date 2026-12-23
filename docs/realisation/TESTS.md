@@ -88,7 +88,9 @@ Avant ce travail, ils échouaient sous Windows et Linux :
 - **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`.
 - **Windows :** GitHub installait les dernières versions de SDL3 et d'OpenSSL, incompatibles avec le projet, et il manquait WebView2Loader. Les versions exactes sont maintenant installées, après contrôle de leur empreinte.
 
-**Tout passe maintenant sous Windows et Linux** ([exécution du commit 43d53af](https://github.com/MONST-CODE/Local-test-share/actions/runs/51358817496)) : versions debug et optimisée, archive finale, et les quatre suites Node.js sans aucune ignorée.
+**Tout passe maintenant sous Windows et Linux**, application Windows, paramètres et thème clair compris ([exécution du commit 0fdfb71](https://github.com/MONST-CODE/Local-test-share/actions/runs/51459321831)) : versions debug et optimisée, archive finale, et les suites Node.js sans aucune ignorée, six sous Windows et cinq sous Linux.
+
+L'archive Windows contient `ldevlink237-app.exe`, mais GitHub ne lance pas l'application depuis cette archive : il l'essaie dans le dossier de construction.
 
 | Étape | Linux | Windows |
 |---|---|---|
