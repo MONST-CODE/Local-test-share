@@ -33,21 +33,25 @@ jobs:
             mingw-w64-ucrt-x86_64-libarchive
             mingw-w64-ucrt-x86_64-sdl3
             mingw-w64-ucrt-x86_64-webview2-loader
-            mingw-w64-ucrt-x86_64-openssl
-      # MSYS2 est une distribution continue : le depot installe la derniere SDL3,
-      # alors que build.bat exige l'archive epinglee octet pour octet. On installe
-      # donc cette archive precise, apres controle de son SHA-256.
-      - name: Install the exact pinned SDL3 package
+      # MSYS2 est une distribution continue : SDL3 avance et OpenSSL y est passé en
+      # version 4, alors que build.bat exige une archive SDL3 précise et que le
+      # moteur charge OpenSSL 3. On installe donc ces deux archives exactes, après
+      # contrôle de leur SHA-256. OpenSSL : suivre les correctifs de la branche 3.
+      - name: Install the exact pinned SDL3 and OpenSSL 3 packages
         shell: pwsh
         run: |
-          $package = 'mingw-w64-ucrt-x86_64-sdl3-3.4.20-1-any.pkg.tar.zst'
-          $expected = '4a44381560c433ff42da3a6aff788fba2bba84a44b7f63ea396dec9c1cf79f78'
-          $file = Join-Path $env:RUNNER_TEMP $package
-          Invoke-WebRequest -Uri "https://repo.msys2.org/mingw/ucrt64/$package" -OutFile $file
-          $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) { throw "SHA-256 mismatch: $actual" }
-          & C:\msys64\usr\bin\pacman.exe -U --noconfirm ($file -replace '\\', '/')
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pinned = [ordered]@{
+            'mingw-w64-ucrt-x86_64-sdl3-3.4.20-1-any.pkg.tar.zst' = '4a44381560c433ff42da3a6aff788fba2bba84a44b7f63ea396dec9c1cf79f78'
+            'mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst' = '773e021ebad83f14b5c103db467411e8ff064663e1c7e7f730e2be72f4117064'
+          }
+          foreach ($package in $pinned.Keys) {
+            $file = Join-Path $env:RUNNER_TEMP $package
+            Invoke-WebRequest -Uri "https://repo.msys2.org/mingw/ucrt64/$package" -OutFile $file
+            $actual = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $pinned[$package]) { throw "SHA-256 mismatch for ${package}: $actual" }
+            & C:\msys64\usr\bin\pacman.exe -U --noconfirm ($file -replace '\\', '/')
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Verify pinned installed SDL3 and ImGui sources
         run: call build.bat deps --fetch
       - name: Exact UCRT64 compiler ABI search paths and native probe

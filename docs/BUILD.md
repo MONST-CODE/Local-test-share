@@ -30,9 +30,16 @@ Prérequis MSYS2 **UCRT64** (à installer seulement s'ils manquent, via pacman d
 le terminal MSYS2 UCRT64 ; suivre la procédure de mise à jour MSYS2 avant installation) :
 
 ```sh
-pacman -S --needed mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-sdl3
+pacman -S --needed mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-binutils mingw-w64-ucrt-x86_64-libarchive mingw-w64-ucrt-x86_64-sdl3 mingw-w64-ucrt-x86_64-webview2-loader
 # Tests instrumentés, si disponibles pour ce même environnement :
 pacman -S --needed mingw-w64-ucrt-x86_64-compiler-rt
+```
+
+Le moteur charge **OpenSSL 3**, alors que MSYS2 propose maintenant la version 4. Installer
+l'archive 3.6.5, celle qu'utilisent les tests automatiques :
+
+```bash
+pacman -U https://repo.msys2.org/mingw/ucrt64/mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst
 ```
 
 Les dépendances de ces paquets fournissent MinGW-w64, UCRT et GNU libstdc++.
