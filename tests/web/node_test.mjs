@@ -26,7 +26,7 @@ try {
   group = 'page';
   const home = await web(L + '/'); same(home.status, 200, 'accueil'); ok(/script-src 'self'/.test(home.headers['content-security-policy']) && !/unsafe/.test(home.headers['content-security-policy']), 'CSP stricte');
   same((await web(L + '/', { headers: { 'if-none-match': home.headers.etag } })).status, 304, 'page déjà connue : rien à retélécharger');
-  let weight = 0; for (const f of ['/', '/app.css', '/app.js', '/kit.js', '/net.js', '/call.js', '/icon.svg', '/app.webmanifest']) { const r = await web(L + f); same(r.status, 200, f); weight += r.body.length; } ok(weight < 130000, 'poids total ' + weight);
+  let weight = 0; for (const f of ['/', '/app.css', '/app.js', '/kit.js', '/net.js', '/call.js', '/theme.js', '/icon.svg', '/app.webmanifest']) { const r = await web(L + f); same(r.status, 200, f); weight += r.body.length; } ok(weight < 130000, 'poids total ' + weight);
   for (const p of ['/../journal.jsonl', '/%2e%2e/journal.jsonl', '/journal.jsonl', '/fichiers/1.bin', '/web/app.js', '//etc/passwd']) ok((await raw(`GET ${p} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`)).match(/^HTTP\/1.1 (404|400)/), 'traversée ' + p);
 
   group = 'http hostile';
@@ -72,6 +72,15 @@ try {
   await awa.ask('delete', { msg: m1 }); await pause(100); ok(me.msgs.get(m1).del && !me.msgs.get(m1).text, 'texte supprimé vraiment retiré');
   const d = (await eve.ask('direct', { user: awa.me })).conv; await awa.ask('block', { user: eve.me, on: true }); ok((await say(eve, d, 'coucou')).err, 'personne bloquée');
   const rev = paul.rev; paul.close(); await pause(50); const late = (await say(me, g, 'pendant ton absence')).msg; await paul.open(); same(paul.hello.d.msgs.map(m => m.id), [late], 'au retour : seulement la différence'); ok(!paul.hello.d.fresh && rev < paul.rev, 'pas de rechargement complet');
+
+  group = 'profil et appareils';
+  for (const op of ['own.info', 'own.clean', 'own.open']) ok((await awa.ask(op, { what: 'data' })).err, 'invitée : ' + op); const own = await me.ask('own.info'); ok(own.ok && own.online === false && own.port === port, 'propriétaire : infos du poste'); ok((await me.ask('own.open', { what: '../..' })).err, 'dossier inventé');
+  ok((await awa.ask('about', { text: 'x'.repeat(5000) })).err && (await awa.ask('about', { text: {} })).ok !== undefined, 'présentation trop longue'); ok((await awa.ask('photo', { data: 'A'.repeat(60000) })).err, 'photo trop lourde'); ok((await awa.ask('photo', { data: Buffer.from('<html><script>').toString('base64') })).err, 'page déguisée en photo');
+  await awa.ask('hide', { on: true }); await pause(100); const on = c => c.events.filter(e => e.t === 'online').at(-1).ids; ok(!on(me).includes(awa.me), 'présence cachée'); same(on(awa).filter(i => i !== awa.me), [], 'et réciproque'); ok(!('hidden' in me.users.get(awa.me)) || !me.users.get(awa.me).hidden, 'le choix lui-même reste privé'); await awa.ask('hide', { on: false });
+  ok((await eve.ask('mute', { conv: g, on: true })).err, 'intruse : silence'); await paul.ask('mute', { conv: g, on: true }); await pause(80); ok(paul.convs.get(g).muted && !me.convs.get(g).muted, 'le silence ne regarde que soi'); await paul.ask('mute', { conv: g, on: false });
+  const second = await Client.enter(lan, '/api/join', { code: (await awa.ask('device')).code }, 'x'), devs = (await awa.ask('devices')).list; same([second.me, devs.length, devs.filter(x => x.here).length], [awa.me, 2, 1], 'deux appareils'); ok(!JSON.stringify(devs).includes(second.token) && !JSON.stringify(devs).includes(awa.token), 'aucun jeton dans la liste');
+  const other = devs.find(x => !x.here).id; ok((await eve.ask('device.off', { device: other })).err, 'intruse : déconnecter l’appareil d’Awa'); ok((await second.ask('devices')).ok, 'toujours connecté'); const cut = Date.now(); await awa.ask('device.off', { device: other }); await second.until(e => e.t === 'bye'); ok(Date.now() - cut < 1500, 'coupé tout de suite'); same((await web(`${lan}/api/file/1/state`, { headers: { Authorization: 'Bearer ' + second.token } })).status, 401, 'jeton mort pour les fichiers aussi');
+  same((await eve.ask('files', {})).msgs?.length, 0, 'intruse : aucun fichier listé');
 
   group = 'fichiers';
   const data = Buffer.alloc(3_000_000); for (let i = 0; i < data.length; i++) data[i] = i * 7 % 251; const auth = c => ({ Authorization: 'Bearer ' + c.token }), F = `${lan}/api/file/`;

@@ -27,6 +27,30 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 
 **Un identifiant par message, créé sur l'appareil.** Renvoyer un message après une coupure ne crée jamais de doublon.
 
+## Application Windows
+
+**WebView2 plutôt que SDL3/ImGui.** L'interface web existe déjà, elle est testée et sert aussi aux téléphones. La refaire en ImGui obligerait à dessiner chaque écran deux fois. WebView2 est le moteur d'Edge, fourni avec Windows 11.
+
+**Le cœur C++ est dans le même programme.** La fenêtre ne démarre pas un second programme : elle contient le nœud.
+
+**La fenêtre ne peut afficher que notre interface.** Un lien reçu s'ouvre dans le navigateur habituel, seulement s'il commence par `http` ou `https`. Un fichier local ou un programme n'est jamais lancé. Le micro et la caméra ne sont accordés qu'à notre page.
+
+**Si WebView2 manque**, l'interface s'ouvre dans le navigateur et l'icône près de l'horloge permet toujours d'arrêter.
+
+**Deux programmes ne peuvent pas ouvrir les mêmes données.** Un verrou empêche d'abîmer le journal.
+
+## Paramètres
+
+**Ce qui suit la personne, ce qui reste sur l'appareil.** Photo, présentation, silence et présence suivent le compte. Thème, taille du texte, sons et mode économie se règlent sur chaque appareil : on peut vouloir l'économie sur le téléphone seulement.
+
+**Cacher sa présence est réciproque**, comme sur les messageries connues : on ne voit plus celle des autres.
+
+**La photo est réduite sur l'appareil** à 256 pixels et 40 Ko au plus, avant l'envoi. Le serveur vérifie que c'est bien une image.
+
+**Déconnecter un appareil est immédiat** : sa liaison est coupée et sa clé ne vaut plus rien, y compris pour les fichiers.
+
+**Le nettoyage n'efface que les envois abandonnés** depuis plus de 24 heures. Il ne supprime jamais un fichier d'une conversation.
+
 ## Envoi de fichiers
 
 **Plusieurs connexions en parallèle.** Le chiffrement et l'écriture se répartissent sur plusieurs cœurs, et un paquet perdu ne ralentit qu'une connexion.

@@ -93,6 +93,14 @@ void open_browser(const std::string& url) {
 #endif
 }
 
+void open_folder(const fs::path& folder) {
+#ifdef _WIN32
+    ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+#else
+    open_browser(folder.string());
+#endif
+}
+
 std::string human(double bytes) {
     char out[48];
     if (bytes >= 1e9) std::snprintf(out, sizeof out, "%.2f Go", bytes / 1e9);
@@ -155,6 +163,7 @@ int serve(const Options& o) {
     config.local_port = Port{static_cast<std::uint16_t>(o.port)};
     config.lan_port = Port{static_cast<std::uint16_t>(o.port ? o.port + 1 : 0)};
     config.web = o.web;
+    config.open_folder = open_folder;
     node::Node node(config);
     if (auto started = node.start(); !started) return fail(started.error().message);
     const std::string link = node.owner_link();

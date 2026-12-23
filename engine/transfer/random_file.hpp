@@ -24,6 +24,8 @@ public:
     }
     static Result<RandomFile> open_read(const std::filesystem::path& path);
     static Result<RandomFile> open_write(const std::filesystem::path& path); // crée, ne tronque pas
+    // Tient le fichier pour ce seul programme ; un second essai échoue tout de suite.
+    static Result<RandomFile> open_lock(const std::filesystem::path& path);
     Result<void> read_at(std::uint64_t offset, std::span<std::uint8_t> out) const;
     Result<void> write_at(std::uint64_t offset, std::span<const std::uint8_t> data) const;
     Result<void> resize(std::uint64_t size) const;

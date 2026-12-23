@@ -1053,26 +1053,35 @@ endlocal
 if not exist "%DIR%\app.manifest" (call :problem "manifeste rendu manquant"& exit /b 1)
 exit /b 0
 
+:resource_one
+if "%1"=="desktop_application" (call :render_resources %1 devlink-desktop "DevLink desktop control post" || exit /b)
+if "%1"=="window_application" (call :render_resources %1 ldevlink237-app "LDEVLINK237" || exit /b)
+call :run "%WINDRES%" --target=pe-x86-64 --input-format=rc --output-format=coff --preprocessor="%CXX%" --preprocessor-arg=--no-default-config --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED -i "%DIR%\%1.rc" -o "%DIR%\%1.o"
+if errorlevel 1 exit /b
+if not exist "%DIR%\%1.o" (call :problem "resource compiler did not create %1"& exit /b 1)
+exit /b 0
+
+rem %1 = nom du fichier rendu, %2 = nom du programme, %3 = description.
 :render_resources
 rem Rend le gabarit de ressources PE (icone + VERSIONINFO + manifeste) pour le
 rem binaire applicatif devlink-desktop : une ressource unique et tracable par
 rem binaire (mandat 15). monitor et demo-service gardent l'objet manifeste seul.
 setlocal EnableDelayedExpansion
 set "VC=%VERSION_QUAD:.=,%"
-if exist "%DIR%\desktop_application.rc" del "%DIR%\desktop_application.rc"
+if exist "%DIR%\%~1.rc" del "%DIR%\%~1.rc"
 for /f "usebackq delims=" %%L in ("%ROOT%\packaging\windows\application.rc.in") do (
   set "RLINE=%%L"
   set "RLINE=!RLINE:@DEVLINK_MANIFEST@=%DIR:\=/%/app.manifest!"
   set "RLINE=!RLINE:@DEVLINK_ICO@=%ROOT:\=/%/assets/branding/devlink.ico!"
   set "RLINE=!RLINE:@DEVLINK_VERSION_COMMA@=%VC%!"
   set "RLINE=!RLINE:@DEVLINK_PRODUCT_VERSION@=%PRODUCT_VERSION%!"
-  set "RLINE=!RLINE:@DEVLINK_FILE_DESCRIPTION@=DevLink desktop control post!"
-  set "RLINE=!RLINE:@DEVLINK_INTERNAL_NAME@=devlink-desktop!"
-  set "RLINE=!RLINE:@DEVLINK_ORIGINAL_FILENAME@=devlink-desktop.exe!"
-  >>"%DIR%\desktop_application.rc" echo !RLINE!
+  set "RLINE=!RLINE:@DEVLINK_FILE_DESCRIPTION@=%~3!"
+  set "RLINE=!RLINE:@DEVLINK_INTERNAL_NAME@=%~2!"
+  set "RLINE=!RLINE:@DEVLINK_ORIGINAL_FILENAME@=%~2.exe!"
+  >>"%DIR%\%~1.rc" echo !RLINE!
 )
 endlocal
-if not exist "%DIR%\desktop_application.rc" (call :problem "ressources PE rendues manquantes"& exit /b 1)
+if not exist "%DIR%\%~1.rc" (call :problem "ressources PE rendues manquantes"& exit /b 1)
 exit /b 0
 
 :build_project
@@ -1116,10 +1125,7 @@ call :run "%WINDRES%" --target=pe-x86-64 --input-format=rc --output-format=coff 
 if errorlevel 1 exit /b
 if not exist "%DIR%\application.o" (call :problem "resource compiler did not create manifest resource"& exit /b 1)
 if "%CORE_ONLY%"=="1" goto prepare_done
-call :render_resources || exit /b
-call :run "%WINDRES%" --target=pe-x86-64 --input-format=rc --output-format=coff --preprocessor="%CXX%" --preprocessor-arg=--no-default-config --preprocessor-arg=-E --preprocessor-arg=-xc --preprocessor-arg=-DRC_INVOKED -i "%DIR%\desktop_application.rc" -o "%DIR%\desktop_application.o"
-if errorlevel 1 exit /b
-if not exist "%DIR%\desktop_application.o" (call :problem "resource compiler did not create desktop resources"& exit /b 1)
+for %%R in (desktop_application window_application) do (call :resource_one %%R || exit /b)
 call :run copy /y "%UCRT%\bin\SDL3.dll" "%BIN%\SDL3.dll"
 if errorlevel 1 exit /b
 :prepare_done
@@ -1159,7 +1165,7 @@ call :count_words N_IMGUI %IMGUI_SOURCES%
 call :count_words N_UI %UI_SOURCES%
 set /a "UNIT_TOTAL=2" >nul
 if "%ENGINE_FULL%"=="1" set /a "UNIT_TOTAL=3" >nul
-if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL=3+N_IMGUI+N_UI+1" >nul
+if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL=3+N_IMGUI+N_UI+2" >nul
 call :cpp app/host_shell/main.cpp || exit /b
 set "HOST_SHELL_O=%OBJECT%"
 call :cpp app/demo_service/main.cpp || exit /b
@@ -1173,6 +1179,9 @@ for %%S in (%UI_SOURCES%) do (call :ui_one "%%S" || exit /b)
 call :cpp app/desktop_ui/main.cpp || exit /b
 set "DESKTOP_O=%OBJECT%"
 set "UI_INCLUDES="
+call :cpp app/window/main.cpp || exit /b
+set "WINDOW_O=%OBJECT%"
+set "UI_INCLUDES="
 :apps_done
 call :step_done "%UNIT_TOTAL% fichiers"
 
@@ -1185,7 +1194,7 @@ call :step_done "%UNIT_TOTAL% suites"
 :link_phase
 call :step "Édition des liens"
 set /a "UNIT_TOTAL=2" >nul
-if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL+=1" >nul
+if "%CORE_ONLY%"=="0" set /a "UNIT_TOTAL+=2" >nul
 if "%ENGINE_FULL%"=="1" set /a "UNIT_TOTAL+=1" >nul
 if "%WITH_TESTS%"=="1" set /a "UNIT_TOTAL+=8" >nul
 set "LINK_OBJECTS=%CORE_OBJECTS% "%HOST_SHELL_O%""
@@ -1200,6 +1209,10 @@ set "RESOURCE_O=%DIR%\desktop_application.o"
 set "LINK_EXTRA="%UCRT%\lib\libSDL3.dll.a""
 call :link devlink-desktop WINDOWS || exit /b
 set "LINK_EXTRA="
+rem L'application LDEVLINK237 : le noeud et son interface web dans une fenetre WebView2.
+set "LINK_OBJECTS=%CORE_OBJECTS% %MODEL_OBJECTS% %NET_OBJECTS% %BROWSER_OBJECTS% %NODE_OBJECTS% "%WINDOW_O%""
+set "RESOURCE_O=%DIR%\window_application.o"
+call :link ldevlink237-app WINDOWS || exit /b
 set "RESOURCE_O=%DIR%\application.o"
 :link_tests
 if not "%WITH_TESTS%"=="1" goto link_done
@@ -1233,6 +1246,8 @@ if "%CORE_ONLY%"=="1" goto pe_done
 rem Le binaire applicatif doit porter reellement l'icone et la version : la
 rem sonde lit les ressources PE (RT_GROUP_ICON + 7 RT_ICON), pas le fichier .ico.
 call :run "%OUT%\doctor\probe.exe" --pe-icons "%BIN%\devlink-desktop.exe" --expect-icons 7
+if errorlevel 1 exit /b
+call :run "%OUT%\doctor\probe.exe" --pe-icons "%BIN%\ldevlink237-app.exe" --expect-icons 7
 if errorlevel 1 exit /b
 set "PE_DETAIL=%PE_DETAIL% %G_DOT% 7 icônes"
 if "%GITHUB_ACTIONS%"=="true" echo ::notice title=DevLink UCRT64::PASS SDL3 GNU import library and embedded asInvoker/PerMonitorV2 manifest
@@ -1631,6 +1646,8 @@ if errorlevel 1 exit /b
 call :run copy /y "%BIN%\devlink-demo-service.exe" "%STAGE%\DevLink\bin\"
 if errorlevel 1 exit /b
 call :run copy /y "%BIN%\ldevlink237.exe" "%STAGE%\DevLink\bin\"
+if errorlevel 1 exit /b
+call :run copy /y "%BIN%\ldevlink237-app.exe" "%STAGE%\DevLink\bin\"
 if errorlevel 1 exit /b
 call :run copy /y "%BIN%\devlink-desktop.exe" "%STAGE%\DevLink\bin\"
 if errorlevel 1 exit /b

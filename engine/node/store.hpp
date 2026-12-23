@@ -15,6 +15,7 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -32,18 +33,29 @@ inline constexpr std::size_t kMaxUsers = 500;
 inline constexpr std::size_t kMaxMembers = 256;
 inline constexpr std::uint64_t kMaxFileBytes = std::uint64_t{4} << 30; // 4 Gio par pièce jointe.
 
+inline constexpr std::size_t kMaxAboutBytes = 400;
+inline constexpr std::size_t kMaxPhotoBytes = 40000; // une photo de profil arrive dans un seul message.
+
+struct Device {              // un appareil connecté au compte.
+    std::string name;        // « Chrome sur Android », déduit du navigateur.
+    std::int64_t added = 0, seen = 0;
+};
+
 struct User {
     UserId id = 0;
     std::string name;
     int color = 0;
     bool owner = false;      // installe le nœud, invite, partage ses applications.
     bool removed = false;
-    std::set<std::string> tokens;  // SHA-256 hexadécimal des jetons d'appareil.
+    bool hidden = false;     // ne montre pas sa présence, et ne voit pas celle des autres.
+    std::string about;
+    std::uint64_t photo = 0; // pièce jointe sans conversation.
+    std::map<std::string, Device> tokens;  // SHA-256 hexadécimal du jeton -> appareil.
     std::set<UserId> blocked;
     std::uint64_t rev = 0;
 };
 
-struct Membership { bool admin = false; MessageId from = 0; MessageId read = 0; };
+struct Membership { bool admin = false; MessageId from = 0; MessageId read = 0; bool muted = false; };
 
 struct Conversation {
     ConversationId id = 0;
@@ -94,11 +106,21 @@ public:
 
     // --- comptes ---
     Result<UserId> add_user(std::string_view name, bool owner);
-    Result<std::string> issue_token(UserId user);     // rendu une seule fois, jamais stocké en clair.
+    Result<std::string> issue_token(UserId user, std::string_view device = {}); // rendu une seule fois, jamais stocké en clair.
     UserId user_of_token(std::string_view token) const;
     Result<void> revoke_token(std::string_view token);
+    static std::string device_key(std::string_view token);          // empreinte complète, usage interne.
+    bool device_known(UserId user, const std::string& key) const;
+    void touch_device(UserId user, const std::string& key, std::string_view name);
+    Json devices(UserId user, const std::string& current) const;    // identifiants raccourcis.
+    Result<void> revoke_device(UserId user, std::string_view short_id);
+    Result<void> revoke_others(UserId user, const std::string& current);
     Result<void> remove_user(UserId actor, UserId target);
     Result<void> rename_user(UserId user, std::string_view name, int color);
+    Result<void> set_about(UserId user, std::string_view about);
+    Result<void> set_photo(UserId user, std::span<const std::uint8_t> image); // vide = la retirer.
+    Result<void> set_hidden(UserId user, bool hidden);
+    Result<void> set_muted(UserId user, ConversationId id, bool muted);
     Result<void> set_blocked(UserId user, UserId other, bool blocked);
     const User* user(UserId id) const;
     UserId owner() const;
@@ -132,6 +154,13 @@ public:
     const Attachment* file(std::uint64_t id) const;
     std::filesystem::path file_path(std::uint64_t id) const;
     bool can_read_file(UserId user, const Attachment& file) const;
+    // « Données et stockage » : ce que cette personne peut voir, rien de plus.
+    Json files(UserId user, std::string_view kind, bool mine, MessageId before, std::size_t count) const;
+    Json usage(UserId user) const;
+    struct Disk { std::uint64_t journal = 0, files = 0, free = 0; };
+    Disk disk() const;
+    // Efface les envois abandonnés depuis un jour. Ne touche à aucun fichier encore lisible.
+    std::uint64_t clean();
 
     // --- lecture ---
     std::uint64_t rev() const { return rev_; }

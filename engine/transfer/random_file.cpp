@@ -8,6 +8,7 @@
 #else
 #include <cerrno>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <unistd.h>
 #endif
 
@@ -56,6 +57,21 @@ Result<RandomFile> RandomFile::open_write(const std::filesystem::path& path) {
     const int file = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (file < 0) return io<RandomFile>("ouverture en écriture impossible");
     return Result<RandomFile>::success(RandomFile(file));
+#endif
+}
+
+Result<RandomFile> RandomFile::open_lock(const std::filesystem::path& path) {
+#ifdef _WIN32
+    const HANDLE file = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS,
+        FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return io<RandomFile>("fichier déjà réservé");
+    return Result<RandomFile>::success(RandomFile(reinterpret_cast<std::intptr_t>(file)));
+#else
+    const int file = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (file < 0) return io<RandomFile>("fichier de réservation impossible");
+    RandomFile held(file);
+    if (::flock(file, LOCK_EX | LOCK_NB) != 0) return io<RandomFile>("fichier déjà réservé");
+    return Result<RandomFile>::success(std::move(held));
 #endif
 }
 

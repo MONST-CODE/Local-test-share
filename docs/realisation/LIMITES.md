@@ -17,7 +17,10 @@
 - **Les messages ne sont pas chiffrés sur le disque.** Une personne qui a accès à la session Windows peut les lire. Il n'y a pas non plus de sauvegarde automatique.
 - **Si l'ordinateur hôte est éteint, la messagerie est arrêtée.**
 - **Un testeur reçoit le code des pages**, comme sur n'importe quel site. En mode développement (`npm run dev`), ces pages peuvent contenir le code source lisible de l'interface. Partager la version de production l'évite. Les fichiers du projet, le serveur et la base ne sont pas transmis.
-- **Pas de notification quand l'application est fermée.** Il faut pour cela un service en ligne et une application mobile.
+- **Pas de notification sur téléphone quand la page est fermée.** Il faut pour cela un service en ligne et une application mobile. Sur l'ordinateur hôte, l'application rangée près de l'horloge prévient.
+- **L'application Windows n'est pas signée.** Windows peut afficher un avertissement au premier lancement. Une signature demande un certificat payant.
+- **Pas encore d'installateur ni de démarrage avec Windows.** On lance l'application depuis son dossier.
+- **Une photo retirée du profil** peut rester quelque temps dans la mémoire du navigateur des autres.
 - **L'adresse réseau est choisie au démarrage.** En cas de changement de Wi-Fi, il faut relancer le programme.
 
 ## Vitesse

@@ -2,6 +2,7 @@
 #include "store.hpp"
 
 #include <algorithm>
+#include <array>
 #include <system_error>
 
 #include "../core/digest.hpp"
@@ -59,11 +60,27 @@ std::string folded(std::string_view text) {
     return out;
 }
 
+// Seuls trois formats d'image, reconnus à leurs premiers octets : pas de SVG, donc
+// pas de script.
+std::string_view image_mime(std::span<const std::uint8_t> d) {
+    const auto at = [&](std::size_t i, std::string_view s) { return d.size() >= i + s.size() && std::equal(s.begin(), s.end(), d.begin() + static_cast<std::ptrdiff_t>(i), [](char a, std::uint8_t b) { return static_cast<std::uint8_t>(a) == b; }); };
+    if (at(0, "\x89PNG\r\n\x1a\n")) return "image/png";
+    if (at(0, "\xFF\xD8\xFF")) return "image/jpeg";
+    if (at(0, "RIFF") && at(8, "WEBP")) return "image/webp";
+    return {};
+}
+std::string_view file_kind(const Message& m, const Attachment& f) {
+    if (m.meta["voice"].truthy()) return "voice";
+    return f.mime.starts_with("image/") ? "photo" : "file";
+}
+constexpr std::int64_t kSeenEveryMs = 3600 * 1000;
+
 bool client_kind(std::string_view kind) { return kind == "text" || kind == "code" || kind == "file" || kind == "feedback"; }
 
 } // namespace
 
 struct Store::Journal {
+    transfer::RandomFile lock;
     transfer::RandomFile file;
     std::uint64_t end = 0;
 };
@@ -79,6 +96,9 @@ Result<void> Store::open(const fs::path& folder) {
 #ifndef _WIN32
     fs::permissions(folder, fs::perms::owner_all, ec); // Windows : le profil est déjà privé.
 #endif
+    // Deux programmes sur le même journal l'abîmeraient : le second s'arrête ici.
+    auto lock = transfer::RandomFile::open_lock(folder / "en-cours");
+    if (!lock) return refuse<void>(ErrorCode::InvalidState, "LDEVLINK237 est déjà ouvert avec ces données. Utilise la fenêtre ouverte, ou ferme-la d'abord.");
     folder_ = folder;
     const fs::path path = folder / "journal.jsonl";
     std::uint64_t good = 0;
@@ -96,6 +116,7 @@ Result<void> Store::open(const fs::path& folder) {
     if (!file) return Result<void>::failure(file.error());
     if (auto cut = file.value().resize(good); !cut) return cut;
     journal_ = std::make_unique<Journal>();
+    journal_->lock = std::move(lock).value();
     journal_->file = std::move(file).value();
     journal_->end = good;
     return ok();
@@ -129,8 +150,33 @@ bool Store::apply(const Json& e) {
         if (u == users_.end()) return false;
         const std::string hash(e["hash"].text());
         if (e["off"].truthy()) { u->second.tokens.erase(hash); tokens_.erase(hash); }
-        else { u->second.tokens.insert(hash); tokens_[hash] = u->first; }
+        else { u->second.tokens[hash] = {std::string(e["name"].text()), e["at"].integer(), e["at"].integer()}; tokens_[hash] = u->first; }
         return true; // rien de visible pour les autres.
+    } else if (t == "seen") {
+        const auto u = users_.find(e["user"].id());
+        if (u == users_.end()) return false;
+        const auto d = u->second.tokens.find(std::string(e["hash"].text()));
+        if (d == u->second.tokens.end()) return false;
+        d->second.seen = e["at"].integer();
+        if (!e["name"].text().empty()) d->second.name = e["name"].text();
+        return true;
+    } else if (t == "about" || t == "photo" || t == "hide") {
+        const auto u = users_.find(id);
+        if (u == users_.end()) return false;
+        if (t == "about") u->second.about = e["text"].text();
+        else if (t == "hide") u->second.hidden = e["on"].truthy();
+        else {
+            if (e["file"].id() != 0 && files_.count(e["file"].id()) == 0) return false;
+            u->second.photo = e["file"].id();
+        }
+        u->second.rev = rev_ + 1;
+    } else if (t == "mute") {
+        const auto c = conversation_at(id);
+        if (c == conversations_.end()) return false;
+        const auto m = c->second.members.find(e["who"].id());
+        if (m == c->second.members.end()) return false;
+        m->second.muted = e["on"].truthy();
+        c->second.rev = rev_ + 1;
     } else if (t == "rename") {
         const auto u = users_.find(id);
         if (u == users_.end()) return false;
@@ -140,7 +186,7 @@ bool Store::apply(const Json& e) {
     } else if (t == "removed") {
         const auto u = users_.find(id);
         if (u == users_.end()) return false;
-        for (const auto& hash : u->second.tokens) tokens_.erase(hash);
+        for (const auto& [hash, device] : u->second.tokens) tokens_.erase(hash);
         u->second.tokens.clear();
         u->second.removed = true;
         u->second.rev = rev_ + 1;
@@ -245,7 +291,7 @@ Result<UserId> Store::add_user(std::string_view name, bool owner_user) {
     return Result<UserId>::success(id);
 }
 
-Result<std::string> Store::issue_token(UserId id) {
+Result<std::string> Store::issue_token(UserId id, std::string_view device) {
     const User* u = user(id);
     if (u == nullptr || u->removed) return refuse<std::string>(ErrorCode::NotFound, "Compte introuvable.");
     if (u->tokens.size() >= 20) return refuse<std::string>(ErrorCode::CapacityExceeded, "Trop d'appareils sur ce compte.");
@@ -253,7 +299,7 @@ Result<std::string> Store::issue_token(UserId id) {
     if (!SecureRandom{}.fill(raw)) return refuse<std::string>(ErrorCode::PlatformError, "Aléa indisponible.");
     const std::string token = to_hex(raw), hash = hash_token(token);
     if (hash.empty()) return refuse<std::string>(ErrorCode::PlatformError, "Empreinte indisponible.");
-    if (auto done = commit(Json::map({{"t", "token"}, {"user", id}, {"hash", hash}})); !done) return Result<std::string>::failure(done.error());
+    if (auto done = commit(Json::map({{"t", "token"}, {"user", id}, {"hash", hash}, {"name", valid_text(device) ? device.substr(0, 60) : std::string_view()}, {"at", clock_()}})); !done) return Result<std::string>::failure(done.error());
     return Result<std::string>::success(token);
 }
 
@@ -270,6 +316,35 @@ Result<void> Store::revoke_token(std::string_view token) {
     return commit(Json::map({{"t", "token"}, {"user", id}, {"hash", hash_token(token)}, {"off", true}}));
 }
 
+std::string Store::device_key(std::string_view token) { return token.size() == 64 ? hash_token(token) : std::string(); }
+bool Store::device_known(UserId id, const std::string& key) const { const User* u = user(id); return u != nullptr && u->tokens.count(key) != 0; }
+void Store::touch_device(UserId id, const std::string& key, std::string_view name) {
+    if (!device_known(id, key)) return;
+    const Device& d = user(id)->tokens.at(key);
+    const std::string_view kept = valid_text(name) ? name.substr(0, 60) : std::string_view();
+    if (clock_() - d.seen < kSeenEveryMs && (kept.empty() || d.name == kept)) return; // une écriture par heure au plus.
+    (void)commit(Json::map({{"t", "seen"}, {"user", id}, {"hash", key}, {"name", kept}, {"at", clock_()}}), false);
+}
+Json Store::devices(UserId id, const std::string& current) const {
+    Json out = Json::list();
+    if (const User* u = user(id)) for (const auto& [key, d] : u->tokens)
+        out.push(Json::map({{"id", key.substr(0, 16)}, {"name", d.name.empty() ? std::string("Appareil") : d.name}, {"added", d.added}, {"seen", d.seen}, {"here", key == current}}));
+    return out;
+}
+Result<void> Store::revoke_device(UserId id, std::string_view short_id) {
+    const User* u = user(id);
+    if (u != nullptr && short_id.size() == 16) for (const auto& [key, d] : u->tokens) if (key.starts_with(short_id))
+        return commit(Json::map({{"t", "token"}, {"user", id}, {"hash", key}, {"off", true}}));
+    return refuse<void>(ErrorCode::NotFound, "Cet appareil est déjà déconnecté.");
+}
+Result<void> Store::revoke_others(UserId id, const std::string& current) {
+    if (!device_known(id, current)) return refuse<void>(ErrorCode::NotFound, "Appareil inconnu.");
+    std::vector<std::string> keys;
+    for (const auto& [key, d] : user(id)->tokens) if (key != current) keys.push_back(key);
+    for (const auto& key : keys) if (auto done = commit(Json::map({{"t", "token"}, {"user", id}, {"hash", key}, {"off", true}})); !done) return done;
+    return ok();
+}
+
 Result<void> Store::remove_user(UserId actor, UserId target) {
     const User *a = user(actor), *b = user(target);
     if (a == nullptr || b == nullptr || b->removed) return refuse<void>(ErrorCode::NotFound, "Compte introuvable.");
@@ -284,6 +359,49 @@ Result<void> Store::rename_user(UserId id, std::string_view name, int color) {
     const std::string wanted = folded(clean.value());
     for (const auto& [key, u] : users_) if (key != id && !u.removed && folded(u.name) == wanted) return refuse<void>(ErrorCode::AlreadyExists, "Ce nom est déjà pris.");
     return commit(Json::map({{"t", "rename"}, {"id", id}, {"name", clean.value()}, {"color", std::clamp(color, 0, 7)}}));
+}
+
+Result<void> Store::set_about(UserId id, std::string_view raw) {
+    const std::string about = trimmed(raw);
+    if (user(id) == nullptr) return refuse<void>(ErrorCode::NotFound, "Compte introuvable.");
+    if (about.size() > kMaxAboutBytes || !valid_text(about) || about.find('\n') != std::string::npos) return refuse<void>(ErrorCode::InvalidArgument, "La présentation est trop longue ou contient un caractère interdit.");
+    if (about == user(id)->about) return ok();
+    return commit(Json::map({{"t", "about"}, {"id", id}, {"text", about}}));
+}
+
+Result<void> Store::set_photo(UserId id, std::span<const std::uint8_t> image) {
+    const User* u = user(id);
+    if (u == nullptr) return refuse<void>(ErrorCode::NotFound, "Compte introuvable.");
+    const std::uint64_t old = u->photo;
+    std::uint64_t fresh = 0;
+    if (!image.empty()) {
+        const std::string_view mime = image_mime(image);
+        if (mime.empty() || image.size() > kMaxPhotoBytes) return refuse<void>(ErrorCode::InvalidArgument, "Cette image ne peut pas servir de photo de profil.");
+        fresh = next_;
+        // Le fichier d'abord : le journal ne cite jamais une photo absente.
+        if (!folder_.empty()) {
+            auto out = transfer::RandomFile::open_write(file_path(fresh));
+            if (!out) return Result<void>::failure(out.error());
+            if (auto cut = out.value().resize(image.size()); !cut) return cut;
+            if (auto put = out.value().write_at(0, image); !put) return put;
+            if (auto flushed = out.value().flush(); !flushed) return flushed;
+        }
+        if (auto done = commit(Json::map({{"t", "file"}, {"id", fresh}, {"by", id}, {"name", "photo"}, {"mime", mime}, {"size", static_cast<std::uint64_t>(image.size())}}), false); !done) return done;
+        if (auto done = commit(Json::map({{"t", "filed"}, {"id", fresh}}), false); !done) return done;
+    } else if (old == 0) return ok();
+    if (auto done = commit(Json::map({{"t", "photo"}, {"id", id}, {"file", fresh}})); !done) return done;
+    if (old != 0 && !folder_.empty()) { std::error_code ec; fs::remove(file_path(old), ec); }
+    return ok();
+}
+
+Result<void> Store::set_hidden(UserId id, bool hidden) {
+    if (user(id) == nullptr) return refuse<void>(ErrorCode::NotFound, "Compte introuvable.");
+    return user(id)->hidden == hidden ? ok() : commit(Json::map({{"t", "hide"}, {"id", id}, {"on", hidden}}));
+}
+
+Result<void> Store::set_muted(UserId who, ConversationId id, bool muted) {
+    if (!member(id, who)) return refuse<void>(ErrorCode::NotFound, "Conversation introuvable.");
+    return conversation(id)->members.at(who).muted == muted ? ok() : commit(Json::map({{"t", "mute"}, {"id", id}, {"who", who}, {"on", muted}}));
 }
 
 Result<void> Store::set_blocked(UserId id, UserId other, bool blocked) {
@@ -521,6 +639,10 @@ fs::path Store::file_path(std::uint64_t id) const { return folder_ / "fichiers" 
 
 bool Store::can_read_file(UserId who, const Attachment& f) const {
     if (!f.complete) return false;
+    if (f.conversation == 0) { // photo de profil : visible du groupe tant qu'elle est en service.
+        const User *me = user(who), *u = user(f.owner);
+        return me != nullptr && !me->removed && u != nullptr && u->photo == f.id;
+    }
     const Conversation* c = conversation(f.conversation);
     if (c == nullptr || c->members.count(who) == 0) return false;
     // Lisible seulement si un message visible et non supprimé le porte encore.
@@ -531,11 +653,71 @@ bool Store::can_read_file(UserId who, const Attachment& f) const {
     return false;
 }
 
+Json Store::files(UserId who, std::string_view kind, bool mine, MessageId before, std::size_t count) const {
+    Json out = Json::list();
+    for (auto it = before == 0 ? messages_.rbegin() : std::make_reverse_iterator(messages_.lower_bound(before)); it != messages_.rend() && out.items().size() < count; ++it) {
+        const Message& m = it->second;
+        const Attachment* f = m.deleted || m.file == 0 ? nullptr : file(m.file);
+        if (f == nullptr || (mine && m.sender != who) || !can_see(who, m) || (!kind.empty() && file_kind(m, *f) != kind)) continue;
+        out.push(to_json(m));
+    }
+    return out;
+}
+
+Json Store::usage(UserId who) const {
+    std::map<std::string_view, std::pair<std::uint64_t, std::uint64_t>> by{{"photo", {}}, {"voice", {}}, {"file", {}}};
+    std::uint64_t mine = 0;
+    for (const auto& [id, m] : messages_) {
+        const Attachment* f = m.deleted || m.file == 0 ? nullptr : file(m.file);
+        if (f == nullptr || !can_see(who, m)) continue;
+        auto& [n, bytes] = by[file_kind(m, *f)];
+        ++n; bytes += f->size;
+        if (m.sender == who) mine += f->size;
+    }
+    Json out = Json::map({{"mine", mine}});
+    for (const auto& [kind, v] : by) out.set(std::string(kind), Json::map({{"n", v.first}, {"bytes", v.second}}));
+    return out;
+}
+
+Store::Disk Store::disk() const {
+    Disk d;
+    if (folder_.empty()) return d;
+    std::error_code ec;
+    d.journal = journal_ ? journal_->end : 0;
+    for (fs::directory_iterator it(folder_ / "fichiers", ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code one;
+        if (const auto size = it->file_size(one); !one) d.files += size;
+    }
+    if (const auto space = fs::space(folder_, ec); !ec) d.free = space.available;
+    return d;
+}
+
+std::uint64_t Store::clean() {
+    if (folder_.empty()) return 0;
+    std::set<std::uint64_t> used;
+    for (const auto& [id, m] : messages_) if (!m.deleted && m.file != 0) used.insert(m.file);
+    for (const auto& [id, u] : users_) if (u.photo != 0) used.insert(u.photo);
+    std::uint64_t freed = 0;
+    for (const auto& [id, f] : files_) {
+        if (used.count(id) != 0) continue;
+        std::error_code ec;
+        const fs::path path = file_path(id);
+        const auto size = fs::file_size(path, ec);
+        if (ec) continue;
+        const auto age = fs::file_time_type::clock::now() - fs::last_write_time(path, ec);
+        if (ec || age < std::chrono::hours(24)) continue; // peut-être un envoi en pause.
+        if (fs::remove(path, ec) && !ec) freed += size;
+    }
+    return freed;
+}
+
 // --- lecture ---------------------------------------------------------------------
 
 Json Store::to_json(const User& u) {
     Json j = Json::map({{"id", u.id}, {"name", u.name}, {"color", u.color}});
     if (u.owner) j.set("owner", true);
+    if (!u.about.empty()) j.set("about", u.about);
+    if (u.photo != 0) j.set("photo", u.photo);
     if (u.removed) j.set("gone", true);
     return j;
 }
@@ -575,6 +757,7 @@ Json Store::to_json(const Conversation& c, UserId viewer) const {
             if (m.sender != viewer && !m.deleted) ++unread;
         }
         j.set("unread", unread);
+        if (me->second.muted) j.set("muted", true);
     }
     return j;
 }
@@ -602,6 +785,7 @@ Json Store::sync(UserId who, std::uint64_t since) const {
     out.set("ids", std::move(ids));
     if (fresh) out.set("fresh", true); else for (const Message* m : changed) messages.push(to_json(*m));
     out.set("users", std::move(people)).set("convs", std::move(conversations)).set("msgs", std::move(messages)).set("blocked", std::move(blocked));
+    if (me != nullptr && me->hidden) out.set("hidden", true);
     return out;
 }
 

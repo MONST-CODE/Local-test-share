@@ -22,8 +22,8 @@ ne sont pas à confondre avec les fonctions qualifiées dans l'état actuel.
 
 ## Nouveau : la messagerie locale `ldevlink237`
 
-Un second programme ouvre une messagerie à deux volets, Messages et Code, utilisable
-depuis un téléphone du même réseau sans rien installer. Tout est expliqué dans
+L'application Windows `ldevlink237-app` ouvre une messagerie à deux volets, Messages et
+Code, utilisable depuis un téléphone du même réseau sans rien installer. Tout est expliqué dans
 [`docs/realisation/`](docs/realisation/README.md), limites comprises.
 
 La suite de cette page décrit le poste desktop d'origine.

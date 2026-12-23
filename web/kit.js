@@ -21,6 +21,8 @@ const svg = (box, d, cls = 'i') => {
   s.setAttribute('viewBox', box); s.setAttribute('class', cls); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', d); s.append(p); return s;
 };
 const I = {
+  look: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM12 3.5v17M12 8h7.500M12 12h8.500M12 16h7.500', bell: 'M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15l1.500-2ZM10 21h4', quiet: 'M6 16.500V11a6 6 0 0 1 9.500-4.900M18 11v5.500l1.500 2h-15l1.500-2M10 21h4M4 4l16 16',
+  disk: 'M4.500 13.500h15A1.500 1.500 0 0 1 21 15v3a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18v-3a1.500 1.500 0 0 1 1.500-1.500ZM3.300 14.500 6 4.500h12l2.700 10M17 16.500v.01', user: 'M12 11.500a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.500 20.500a7.500 7.500 0 0 1 15 0', go: 'm9.500 5 7 7-7 7',
   chat: 'M20.5 11.5a8.5 8.5 0 0 1-12.6 7.4L3.5 20.5l1.6-4.4a8.5 8.5 0 1 1 15.4-4.6Z', code: 'm8 7-5 5 5 5m8-10 5 5-5 5M13.5 5l-3 14',
   find: 'M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM20 20l-4.9-4.9', plus: 'M12 5v14M5 12h14', x: 'm6 6 12 12M18 6 6 18', back: 'm14.5 5-7 7 7 7',
   phone: 'M5 4h3.5l1.8 4.6-2.2 1.5a11.5 11.5 0 0 0 5.8 5.8l1.5-2.2L20 15.500V19a1.500 1.500 0 0 1-1.600 1.500A15.500 15.500 0 0 1 3.500 5.600 1.500 1.500 0 0 1 5 4Z',
@@ -35,6 +37,7 @@ const I = {
   lock: 'M6.500 10.500h11A1.500 1.500 0 0 1 19 12v7a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 19v-7a1.500 1.500 0 0 1 1.500-1.500ZM8 10.500V8a4 4 0 0 1 8 0v2.500', flag: 'M5.500 21V4M5.500 4.500h12l-2.500 4 2.500 4h-12', hang: 'M3.500 14.500c4.500-5 12.500-5 17 0l-2 2.500-4-1.500v-2.300a9 9 0 0 0-5 0v2.300L5.500 17l-2-2.500Z',
   open: 'M13.500 4.500h6v6M19.500 4.500 11 13M17.500 14v4a1.500 1.500 0 0 1-1.500 1.500H6A1.500 1.500 0 0 1 4.500 18V8A1.500 1.500 0 0 1 6 6.500h4', net: 'M3.500 9.500a12.500 12.500 0 0 1 17 0M6.500 13a8 8 0 0 1 11 0M9.500 16.300a3.800 3.800 0 0 1 5 0M12 19.500v.01M4 4l16 16', shrink: 'M5 12h14', bolt: 'M13 3 5.500 13.500H11L10 21l8-11h-5.500L13 3Z', mail: 'M4.500 6h15v12h-15zM4.500 7l7.500 6 7.500-6', image: 'M5 4.500h14v15H5zM5 16l4.500-4.500 5 5L17 14l2 2M15 9v.01'
 };
+export const flip = (label, note, on, set, off) => { const c = h('input', { type: 'checkbox', role: 'switch', checked: on, disabled: !!off, onchange: () => set(c.checked, c) }); return h('label.sw', null, h('span.g', null, label, note && h('small', null, note)), c); };
 export const icon = n => svg('0 0 24 24', I[n]);
 export const logo = () => svg('0 0 44 28', 'M12 6 4 14l8 8M32 6l8 8-8 8M13.500 14h2M28.500 14h2M18 21V7h2.500a6 6 0 0 1 6 6v2a6 6 0 0 1-6 6H18Z');
 export const ib = (name, label, onclick, extra) => h('button.ib', { type: 'button', 'aria-label': label, title: label, onclick, ...extra }, icon(name));

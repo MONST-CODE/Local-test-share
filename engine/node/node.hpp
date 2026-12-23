@@ -30,6 +30,7 @@ struct NodeConfig {
     std::filesystem::path downloads;  // fichiers reçus par l'envoi direct.
     IpAddress lan;                    // invalide = PLPT choisit l'interface privée.
     Port local_port{23700}, lan_port{23701}; // stables : l'appareil retrouve sa session.
+    std::function<void(const std::filesystem::path&)> open_folder; // montre un dossier ; vide = bouton absent.
     std::filesystem::path web;        // développement : fichiers web lus sur le disque.
 };
 

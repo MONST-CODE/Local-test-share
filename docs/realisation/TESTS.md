@@ -24,11 +24,25 @@ Le nœud a aussi été testé dans une version qui s'arrête au premier comporte
 - La version Linux et l'analyse mémoire ASan : exécutées sur GitHub, voir plus bas.
 - Les suites `devlink-browser-tests`, `devlink-share-tests` et `devlink-desktop-e2e-tests` de l'ancien poste : exécutées sur GitHub.
 
-Relancer les suites externes, en 45 secondes environ :
+Relancer les suites externes, en une minute et demie environ :
 
 ```bat
 node tests\web\run.mjs out\windows\release\bin\ldevlink237.exe
 ```
+
+## Application Windows, paramètres et thème clair (23 décembre 2026)
+
+Sur le même ordinateur, en version de débogage :
+
+| Suite | Ce qu'elle vérifie | Résultat |
+|---|---|---|
+| `node_store_tests` | Avec les profils, appareils, silence et verrou | 5 cas, 130 contrôles, 0 échec |
+| `node_fuzz_tests` | Avec les nouveaux événements dans le journal abîmé | 5 cas, 7 contrôles, 0 échec |
+| `node_test.mjs` | Avec les attaques sur les profils et appareils | 184 contrôles, 0 échec |
+| `settings_test.mjs` | Chaque rubrique et chaque écran, en clair et en sombre : contraste, débordements, boutons sans nom | 171 contrôles, 0 échec |
+| `window_test.mjs` | La vraie fenêtre : ouverture, deuxième lancement, alerte, thème, sorties interdites, arrêt, retour | 16 contrôles, 0 échec, 8 passages sur 8 |
+
+L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre et la fermeture vers l'horloge ont été vérifiées à part. **La bulle d'alerte de Windows et le menu près de l'horloge n'ont pas été vérifiés à l'œil.**
 
 ## Défauts trouvés en testant, puis corrigés
 
@@ -42,6 +56,9 @@ node tests\web\run.mjs out\windows\release\bin\ldevlink237.exe
 | Des ports temporaires étaient cochés d'office au partage | Un testeur aurait pu atteindre un port imprévu | Décochés ; débogueurs interdits |
 | Sous Linux, le port changeait après un redémarrage rapide | Les liens déjà donnés ne marchaient plus | Le programme reprend le même port |
 | Ancien poste : l'hôte refusait un invité quand sa présentation et le début du chiffrement arrivaient ensemble | La vidéo ne démarrait jamais, selon quelques millisecondes de hasard | L'hôte lit exactement la présentation et laisse la suite au chiffrement |
+| Demander l'ouverture d'un dossier inconnu ouvrait celui de réception | Sans danger, mais trop permissif | Seuls deux noms sont acceptés |
+| La fenêtre reprenait le clavier à chaque redimensionnement | Une touche pouvait se perdre | Le clavier n'est pris que lorsque Windows le donne |
+| « Automatique » était coupé dans le choix du thème sur téléphone | Texte illisible | Choix empilés sur petit écran |
 | Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |
 
 Les ports cochés d'office étaient un vrai risque de sécurité : un débogueur ouvert permet d'exécuter du code sur l'ordinateur.

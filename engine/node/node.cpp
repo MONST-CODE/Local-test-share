@@ -6,6 +6,7 @@
 #include <condition_variable>
 #include <fstream>
 
+#include "../browser/cdp_json.hpp"
 #include "../core/digest.hpp"
 #include "../core/product.hpp"
 #include "../core/random.hpp"
@@ -46,6 +47,16 @@ constexpr std::string_view kPagePolicy =
     "Cross-Origin-Opener-Policy: same-origin\r\nCache-Control: no-cache\r\n";
 constexpr std::string_view kNoStore = "Cache-Control: no-store\r\n";
 
+// « Chrome sur Android » : de quoi reconnaître son appareil dans la liste, pas plus.
+std::string device_name(std::string_view agent) {
+    const auto has = [&](std::string_view s) { return agent.find(s) != std::string_view::npos; };
+    const char* system = has("Android") ? "Android" : has("iPhone") ? "iPhone" : has("iPad") ? "iPad" : has("Windows") ? "Windows" : has("Mac OS") ? "Mac" : has("Linux") ? "Linux" : "";
+    const char* program = has("LDEVLINK237") ? "Application" : has("Edg") ? "Edge" : has("OPR/") ? "Opera" : has("SamsungBrowser") ? "Samsung Internet" : has("Firefox") || has("FxiOS") ? "Firefox"
+        : has("Chrome") || has("CriOS") ? "Chrome" : has("Safari") ? "Safari" : "";
+    if (*program == 0) return *system == 0 ? std::string() : std::string(system);
+    return *system == 0 ? std::string(program) : std::string(program) + " sur " + system;
+}
+
 bool one_of(std::string_view v, std::initializer_list<std::string_view> all) { return std::find(all.begin(), all.end(), v) != all.end(); }
 
 } // namespace
@@ -53,6 +64,7 @@ bool one_of(std::string_view v, std::initializer_list<std::string_view> all) { r
 struct Node::Client {
     std::uint64_t id = 0;
     UserId user = 0;
+    std::string device;            // empreinte de son jeton : une déconnexion à distance le coupe.
     WakeupSignal wake;
     std::deque<std::string> out;   // protégé par Node::mutex_.
     bool dirty = false, closing = false;
@@ -168,12 +180,13 @@ void Node::push(const std::shared_ptr<Client>& client, const Json& event) {
 void Node::push_user(UserId user, const Json& event) { for (auto& [id, client] : clients_) if (client->user == user) push(client, event); }
 void Node::changed() { for (auto& [id, client] : clients_) { client->dirty = true; client->wake.notify(); } }
 void Node::push_online() {
+    // Règle réciproque : qui cache sa présence ne voit pas non plus celle des autres.
     std::set<UserId> users;
-    for (const auto& [id, client] : clients_) users.insert(client->user);
+    for (const auto& [id, client] : clients_) if (!store_.user(client->user)->hidden) users.insert(client->user);
     Json ids = Json::list();
     for (const UserId id : users) ids.push(id);
-    const Json event = Json::map({{"t", "online"}, {"ids", ids}});
-    for (auto& [id, client] : clients_) push(client, event);
+    const Json event = Json::map({{"t", "online"}, {"ids", ids}}), nobody = Json::map({{"t", "online"}, {"ids", Json::list()}});
+    for (auto& [id, client] : clients_) push(client, store_.user(client->user)->hidden ? nobody : event);
 }
 
 // Au plus 12 essais de code par minute et par adresse. Le code a 80 bits : la
@@ -263,7 +276,7 @@ bool Node::serve_api(Stream& stream, HttpReader& reader, const HttpHead& request
             if (!made) return reply(409, error_json(made.error()));
             owner = made.value();
         }
-        auto token = store_.issue_token(owner);
+        auto token = store_.issue_token(owner, device_name(request.header("user-agent")));
         if (!token) return reply(409, error_json(token.error()));
         owner_links_.erase(link);
         return reply(200, Json::map({{"token", token.value()}}));
@@ -284,7 +297,7 @@ bool Node::serve_api(Stream& stream, HttpReader& reader, const HttpHead& request
             user = made.value();
             if (const UserId owner = store_.owner(); owner != 0) (void)store_.direct(owner, user); // jamais un écran vide.
         }
-        auto token = store_.issue_token(user);
+        auto token = store_.issue_token(user, device_name(request.header("user-agent")));
         if (!token) return reply(409, error_json(token.error()));
         if (--invite->second.left == 0) invites_.erase(invite);
         changed();
@@ -437,13 +450,14 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
         if (ready) {
             std::deque<std::string> out;
             std::string delta;
-            bool closing = false, gone = false;
+            bool closing = false, gone = false, lost = false;
             {
                 std::lock_guard lock(mutex_);
                 out.swap(client->out);
                 closing = client->closing;
                 gone = store_.user(client->user)->removed;
-                if (client->dirty && !gone) {
+                lost = !store_.device_known(client->user, client->device);
+                if (client->dirty && !gone && !lost) {
                     client->dirty = false;
                     if (store_.rev() != client->rev) {
                         const Json sync = store_.sync(client->user, client->rev);
@@ -453,6 +467,7 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
                 }
             }
             if (gone) { bye("removed"); break; }
+            if (lost) { bye("session"); break; } // déconnecté depuis un autre appareil.
             if (closing) break;
             if (!delta.empty() && !socket.send(1, delta)) break;
             bool sent = true;
@@ -489,6 +504,8 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
                     client->user = store_.user_of_token((*json)["token"].text());
                     if (client->user != 0) {
                         client->id = next_client_++;
+                        client->device = Store::device_key((*json)["token"].text());
+                        store_.touch_device(client->user, client->device, device_name(request.header("user-agent")));
                         const auto since = static_cast<std::uint64_t>(std::max<std::int64_t>(0, (*json)["since"].integer()));
                         Json sync = store_.sync(client->user, since);
                         client->rev = store_.rev();
@@ -609,6 +626,22 @@ Json Node::handle(Client& client, const Json& r) {
         return outcome(done);
     }
     if (op == "rename") return outcome(store_.rename_user(me, r["name"].text(), static_cast<int>(r["color"].integer())));
+    if (op == "about") return outcome(store_.set_about(me, r["text"].text()));
+    if (op == "photo") {
+        const auto image = browser::cdp::base64_decode(r["data"].text(), kMaxPhotoBytes + 3);
+        if (!image) return error_json("Cette image est illisible.");
+        return outcome(store_.set_photo(me, *image));
+    }
+    if (op == "hide") { auto done = store_.set_hidden(me, r["on"].truthy()); if (done) push_online(); return outcome(done); }
+    if (op == "mute") return outcome(store_.set_muted(me, conv, r["on"].truthy()));
+    if (op == "devices") return Json::map({{"ok", true}, {"list", store_.devices(me, client.device)}});
+    if (op == "device.off" || op == "devices.off") {
+        auto done = op == "device.off" ? store_.revoke_device(me, r["device"].text()) : store_.revoke_others(me, client.device);
+        if (done) for (auto& [id, c] : clients_) if (c->user == me) c->wake.notify();
+        return outcome(done);
+    }
+    if (op == "files") return Json::map({{"ok", true}, {"msgs", store_.files(me, r["kind"].text(), r["mine"].truthy(), r["before"].id(), 40)}});
+    if (op == "storage") return Json::map({{"ok", true}, {"use", store_.usage(me)}});
     if (op == "block") return outcome(store_.set_blocked(me, r["user"].id(), r["on"].truthy()));
     if (op == "file") {
         auto id = store_.declare_file(me, conv, r["name"].text(), r["mime"].text(), static_cast<std::uint64_t>(std::max<std::int64_t>(0, r["size"].integer())));
@@ -807,6 +840,24 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         if (closed) return error_json("Ce service est protégé : il ne s'ouvre jamais aux invités.");
         found->second->gateway->allow(port, r["on"].truthy());
         push_shares();
+        return Json::map({{"ok", true}});
+    }
+
+    // Cet ordinateur : où sont les données, combien de place, quelle adresse.
+    if (op == "own.info") {
+        std::lock_guard lock(mutex_);
+        const auto d = store_.disk();
+        return Json::map({{"ok", true}, {"journal", d.journal}, {"files", d.files}, {"free", d.free}, {"data", transfer::path_to_utf8(config_.data)}, {"downloads", transfer::path_to_utf8(config_.downloads)},
+            {"port", local_port_.value}, {"lan", lan_origin()}, {"note", lan_note_}, {"open", static_cast<bool>(config_.open_folder)}, {"online", devlink::kOnlineEnabled}});
+    }
+    if (op == "own.clean") { std::lock_guard lock(mutex_); return Json::map({{"ok", true}, {"freed", store_.clean()}}); }
+    if (op == "own.open") { // deux dossiers connus, jamais un chemin venu de la page.
+        const auto what = r["what"].text();
+        const fs::path folder = what == "data" ? config_.data : what == "downloads" ? config_.downloads : fs::path();
+        if (!config_.open_folder || folder.empty()) return error_json("Action impossible ici.");
+        std::error_code ec;
+        fs::create_directories(folder, ec);
+        config_.open_folder(folder);
         return Json::map({{"ok", true}});
     }
 

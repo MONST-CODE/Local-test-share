@@ -1,4 +1,4 @@
-# LDEVLINK237 : la réalisation du 22 décembre 2026
+# LDEVLINK237 : la réalisation des 22 et 23 décembre 2026
 
 Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est assemblé, ce qui marche et ce qui ne marche pas.
 
@@ -11,7 +11,13 @@ Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est asse
 
 ## Ce qui existe maintenant
 
-Un seul programme, `ldevlink237`. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
+Une application Windows, `ldevlink237-app`. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
+
+- **Une vraie fenêtre**, sans terminal ni onglet.
+- **Fermer la fenêtre la range près de l'horloge.** Les proches restent joignables et les alertes arrivent dans Windows. Pour tout arrêter : clic droit sur l'icône, puis **Quitter**.
+- **Une seule fenêtre à la fois** : la rouvrir montre celle qui tourne déjà.
+
+`ldevlink237`, sans `-app`, reste disponible pour le terminal et pour Linux.
 
 ![La messagerie sur ordinateur](captures/15-ordinateur.png)
 
@@ -21,6 +27,22 @@ Un seul programme, `ldevlink237`. On l'ouvre sur un ordinateur ; les autres pers
 - photos, messages vocaux, fichiers ;
 - appels audio et vidéo ;
 - fonctionnement hors réseau : un message écrit sans connexion part seul au retour.
+
+**Paramètres**, en cliquant sur son profil :
+
+| Rubrique | Contenu |
+|---|---|
+| Profil | Photo, nom, présentation, couleur |
+| Apparence | Thème Clair, Sombre ou Automatique ; taille du texte |
+| Notifications | Alertes, aperçu, son, silence par conversation |
+| Données et stockage | Mode économie, espace utilisé, fichiers envoyés et reçus, nettoyage |
+| Confidentialité | Présence « en ligne », personnes bloquées |
+| Appareils | Appareils connectés, déconnexion à distance |
+| Avancé | Adresse, port, dossiers, version |
+
+| Thème clair | Thème sombre |
+|---|---|
+| ![Paramètres en thème clair](captures/22-apparence-1280-clair.png) | ![Paramètres en thème sombre](captures/24-donnees-et-stockage-1280-sombre.png) |
 
 **Code**, pour les développeurs :
 
@@ -39,10 +61,10 @@ Sous Windows, avec les outils décrits dans [BUILD.md](../BUILD.md) :
 
 ```bat
 build.bat release
-out\windows\release\bin\ldevlink237.exe
+out\windows\release\bin\ldevlink237-app.exe
 ```
 
-1. Le navigateur s'ouvre. Écris ton prénom.
+1. La fenêtre s'ouvre. Écris ton prénom.
 2. Clique sur **Inviter quelqu'un** et fais scanner le code par un téléphone relié au même Wi-Fi.
 3. Le téléphone affiche un avertissement de sécurité : c'est normal, l'explication est sous le code. Voir [LIMITES.md](LIMITES.md).
 4. Pour partager un projet, lance-le, puis ouvre **Code > Applications > Partager**.
@@ -80,7 +102,8 @@ La première commande affiche le ticket à donner à l'autre personne. Le ticket
 | Relais | Met en relation deux PC sans pouvoir lire. **Verrouillé** au réseau local | `engine/transfer/relay.*` |
 | Nœud | Serveur HTTP et WebSocket, comptes, journal, fichiers | `engine/node/` |
 | Passerelle | Partage d'application à plusieurs ports | `engine/node/gateway.*` |
-| Interface | Messages et Code, embarquée dans le programme, moins de 130 Ko | `web/` |
+| Interface | Messages et Code, embarquée dans le programme, moins de 130 Ko au premier chargement | `web/` |
+| Fenêtre Windows | Le nœud et l'interface dans une fenêtre WebView2, l'icône près de l'horloge | `app/window/main.cpp` |
 | Programme | Commandes `recevoir`, `envoyer`, `relais`, messagerie par défaut | `app/node/main.cpp` |
 
 Le nœud réutilise le socle déjà présent dans le dépôt : TLS, sockets, inventaire des processus, codes d'invitation. L'ancien poste SDL3/ImGui (`devlink-desktop`) reste en place et n'a pas été modifié. Les deux programmes ne se parlent pas encore.

@@ -1,6 +1,6 @@
 // LDEVLINK237 — web/app.js — l'application : volet Messages et volet Code.
 import { h, icon, ib, btn, logo, initials, size, clock, hour, day, sameDay, uid, toast, copy, dialog, rich, paint, qr } from './kit.js';
-import { Link, post, token, setToken, economy, upload, blobUrl, cached, bytes } from './net.js';
+import { Link, post, token, setToken, economy, upload, blobUrl, cached, bytes, face, pref } from './net.js';
 import { Call } from './call.js';
 
 const $app = document.getElementById('app');
@@ -14,7 +14,8 @@ const title = c => c.group ? c.title : other(c).name;
 const color = c => c.group ? c.id % 8 : other(c).color;
 const list = id => { if (!S.msgs.has(id)) S.msgs.set(id, new Map()); return S.msgs.get(id); };
 const sorted = id => [...list(id).values()].sort((a, b) => a.id - b.id);
-const av = (name, c, cls = '', on) => h('.av', { class: `c${c} ${cls} ${on ? 'on' : ''}`, 'aria-hidden': 'true' }, initials(name));
+const av = (name, c, cls = '', on, photo) => { const u = photo && face(photo, () => { draw(); sect?.refresh?.(); }); return h('.av', { class: `c${c} ${cls} ${on ? 'on' : ''}`, 'aria-hidden': 'true' }, initials(name), u && h('img', { src: u, alt: '', decoding: 'sync', draggable: false })); };
+const avu = (u, cls, on) => av(u.name, u.color, cls, on, u.photo), avc = (c, cls, on) => c.group ? av(title(c), color(c), cls, on) : avu(other(c), cls, on);
 const plural = (n, one, many) => n + ' ' + (n > 1 ? many : one);
 const run = async (op, body, good) => { const r = await link.ask(op, body); if (r.err) toast(r.err); else if (good) toast(good); return r; };
 const saveQueue = () => localStorage.setItem('ldv.queue', JSON.stringify(S.queue));
@@ -31,7 +32,7 @@ const ask = (path, body, head, text) => {
 const enter = t => { setToken(t); history.replaceState(null, '', '/'); start(); };
 const manual = why => {
   const code = h('input', { type: 'text', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', required: true, placeholder: 'XXXX-XXXX-XXXX-XXXX', maxLength: 24 }), err = h('p.warn', { role: 'alert' }, why || '');
-  gate('Entre ton code d’invitation', 'La personne qui t’invite le voit sous son code QR. Tu peux aussi scanner ce code QR avec l’appareil photo.', { fields: [h('label.f', null, 'Code', code), err, h('button.btn', null, 'Continuer')], submit: e => { e.preventDefault(); join(code.value); } }); code.focus();
+  gate('Entre ton code d’invitation', 'La personne qui t’invite le voit sous son code QR. Tu peux aussi scanner ce code QR avec l’appareil photo.', { fields: [h('label.f', null, 'Code', code), err, h('button.btn', null, 'Continuer'), host && btn('Ouvrir mon compte sur cet ordinateur', () => host.postMessage({ t: 'home' }), 'q')], submit: e => { e.preventDefault(); join(code.value); } }); code.focus();
 };
 const join = async code => {
   const r = await post('/api/join', { code }); if (r.token) return enter(r.token);
@@ -47,11 +48,13 @@ const boot = async () => {
   manual();
 };
 
+addEventListener('hashchange', () => { if (location.hash.length > 3) { if (token()) history.replaceState(null, '', '/'); else boot(); } });
+
 // ---- événements du nœud --------------------------------------------------------
 const absorb = d => {
   if (d.fresh) { S.msgs.clear(); S.full.clear(); S.shown.clear(); }
   for (const u of d.users) S.users.set(u.id, u);
-  S.blocked = new Set(d.blocked);
+  S.blocked = new Set(d.blocked); S.hidden = !!d.hidden;
   for (const c of d.convs) S.convs.set(c.id, c);
   const ids = new Set(d.ids); for (const id of S.convs.keys()) if (!ids.has(id)) { S.convs.delete(id); S.msgs.delete(id); if (S.open === id) S.open = 0; }
   for (const m of d.msgs) {
@@ -61,9 +64,21 @@ const absorb = d => {
   }
 };
 const notify = m => {
-  if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted' || m.kind === 'call') return;
-  const c = S.convs.get(m.conv); if (!c) return;
-  const n = new Notification(title(c), { body: preview(m), tag: 'c' + m.conv, icon: '/icon.svg' }); n.onclick = () => { focus(); go(m.conv); n.close(); };
+  const c = S.convs.get(m.conv), away = document.hidden || !document.hasFocus(); if (!c || c.muted || m.kind === 'call' || m.kind === 'info' || m.del) return;
+  if (pref('sound') && (away || S.open !== m.conv || S.tab !== 'chat')) chime();
+  if (away) alertUser(title(c), pref('peek') ? preview(m) : 'Nouveau message', m.conv);
+};
+// L'application Windows affiche l'alerte elle-même ; un navigateur demande l'accord.
+const host = window.chrome?.webview;
+const alertUser = (head, body, conv) => {
+  if (!pref('alert')) return; if (host) return host.postMessage({ t: 'notify', head, body: body.slice(0, 200), conv });
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  try { const n = new Notification(head, { body, tag: 'c' + conv, icon: '/icon.svg' }); n.onclick = () => { focus(); go(conv); n.close(); }; } catch { /* certains téléphones le refusent hors d'une application installée */ }
+};
+host?.addEventListener('message', e => { if (e.data?.t === 'open' && ui && S.convs.has(e.data.conv)) go(e.data.conv); });
+let audio, rang = 0; const chime = () => {
+  if (Date.now() - rang < 1500) return; rang = Date.now(); // une rafale ne sonne qu'une fois.
+  try { audio ??= new AudioContext(); audio.resume?.(); const t = audio.currentTime + .02; for (const [f, d] of [[660, 0], [880, .09]]) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.12, t + d + .012); g.gain.exponentialRampToValueAtTime(.0001, t + d + .22); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + .25); } } catch { /* son indisponible */ }
 };
 link.addEventListener('event', ({ detail: e }) => {
   if (e.t === 'hello') { S.me = e.me; S.owner = e.owner; S.peer = e.peer; S.print = e.print; S.version = e.version; S.shares = e.shares || []; absorb(e.d); S.calls.clear(); e.calls.forEach(c => S.calls.set(c.conv, c)); if (call && !e.calls.some(c => c.peers.some(p => p.peer === e.peer))) call.end(true); if (!ui) build(); draw(); flush(); return; }
@@ -103,22 +118,24 @@ const build = () => {
   ui = { list: h('.scroll.list'), filters: h('.chips', { role: 'group', 'aria-label': 'Filtrer' }), net: h('.net', { role: 'status', hidden: true }, icon('net'), 'Pas de connexion. Tes messages partiront au retour.'), main: h('main.main') };
   ui.seg = [['chat', 'Messages'], ['code', 'Code']].map(([k, t]) => h('button', { type: 'button', role: 'tab', onclick: () => tab(k) }, icon(k), t, h('span.pill', { hidden: true })));
   ui.find = h('input', { type: 'search', placeholder: 'Rechercher', 'aria-label': 'Rechercher une conversation ou un message', oninput: () => { S.find = ui.find.value; find(); } });
+  ui.self = h('button.self', { type: 'button', 'aria-label': 'Paramètres et profil', onclick: () => tab('set') });
   ui.finder = h('.find', null, icon('find'), ui.find);
-  ui.shell = h('.shell', null, h('nav.side', { 'aria-label': 'Navigation' }, h('.top', null, h('.brand', null, logo(), 'LDEVLINK237'), ib('plus', 'Nouvelle conversation', compose), ib('gear', 'Réglages', settings)), h('.seg', { role: 'tablist' }, ui.seg), ui.net, ui.finder, ui.filters, ui.list), ui.main);
+  ui.shell = h('.shell', null, h('nav.side', { 'aria-label': 'Navigation' }, h('.top', null, h('.brand', null, logo(), 'LDEVLINK237'), ib('plus', 'Nouvelle conversation', compose)), h('.seg', { role: 'tablist' }, ui.seg), ui.net, ui.finder, ui.filters, ui.list, ui.self), ui.main);
   $app.replaceChildren(ui.shell); if (matchMedia('(min-width:761px)').matches && !S.open) S.open = recent()[0]?.id || 0; ui.key = null;
 };
 addEventListener('keydown', e => { if (!ui) return; if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); tab('chat'); ui.shell.classList.remove('open'); ui.find.focus(); } if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { if (S.reply || S.edit) { cancelCtx(); } else if (ui.shell.classList.contains('open')) closePane(); } });
-const tab = k => { S.tab = k; if (k === 'code' && !S.page) S.page = matchMedia('(min-width:761px)').matches ? 'apps' : ''; ui.shell.classList.remove('open'); draw(); };
+const tab = k => { keep(); S.tab = k; const big = matchMedia('(min-width:761px)').matches; if (k === 'code' && !S.page) S.page = big ? 'apps' : ''; if (k === 'set') S.sect = big ? S.sect || 'me' : ''; ui.shell.classList.remove('open'); draw(); };
 const go = id => { keep(); S.tab = 'chat'; S.open = id; S.reply = S.edit = null; ui.shell.classList.add('open'); history.pushState({ pane: 1 }, ''); draw(true); if (matchMedia('(hover:hover)').matches) ui.text?.focus(); };
 const page = p => { S.page = p; ui.shell.classList.add('open'); history.pushState({ pane: 1 }, ''); draw(); };
-const closePane = () => { keep(); ui.shell.classList.remove('open'); if (matchMedia('(max-width:760px)').matches) { S.open = 0; if (S.tab === 'code') S.page = ''; } draw(); };
+const section = k => { S.sect = k; sect = null; ui.shell.classList.add('open'); history.pushState({ pane: 1 }, ''); draw(); };
+const closePane = () => { keep(); ui.shell.classList.remove('open'); if (matchMedia('(max-width:760px)').matches) { S.open = 0; if (S.tab === 'code') S.page = ''; if (S.tab === 'set') S.sect = ''; } draw(); };
 addEventListener('popstate', () => { if (ui && ui.shell.classList.contains('open')) closePane(); });
 const keep = () => { if (S.open && ui?.text && !S.edit) S.drafts.set(S.open, ui.text.value); };
 const recent = () => [...S.convs.values()].sort((a, b) => last(b) - last(a));
 const last = c => { let t = c.id; for (const m of list(c.id).values()) if (m.id > t) t = m.id; return t; };
 
-const draw = bottom => { if (!ui) return; ui.net.hidden = link.up; if (ui.cut) ui.cut.hidden = link.up; drawSide(); drawMain(bottom); document.title = (unread() ? `(${unread()}) ` : '') + 'LDEVLINK237'; };
-const unread = () => [...S.convs.values()].reduce((n, c) => n + (c.unread || 0), 0);
+const draw = bottom => { if (!ui) return; ui.net.hidden = link.up; if (ui.cut) ui.cut.hidden = link.up; drawSide(); drawMain(bottom); const n = unread(); document.title = (n ? `(${n}) ` : '') + 'LDEVLINK237'; if (host && ui.told !== n) { ui.told = n; host.postMessage({ t: 'unread', n }); } };
+const unread = () => [...S.convs.values()].reduce((n, c) => n + (c.muted ? 0 : c.unread || 0), 0);
 const gist = m => preview(m, true);
 const preview = (m, bare) => {
   if (m.del) return 'Message supprimé'; const who = m.from === S.me ? 'Toi : ' : S.convs.get(m.conv)?.group && m.from ? user(m.from).name + ' : ' : '';
@@ -126,15 +143,16 @@ const preview = (m, bare) => {
 };
 const row = (c, m) => {
   const l = m || sorted(c.id).at(-1), t = S.typing.get(c.id), on = !c.group && S.online.has(other(c).id), q = S.queue.some(x => x.conv === c.id), dr = S.drafts.get(c.id);
-  return h('button.row', { type: 'button', 'aria-current': S.open === c.id && !m ? 'true' : null, onclick: () => { go(c.id); if (m) jump(m.id); } }, av(title(c), color(c), '', on),
-    h('.b', null, h('.n', null, h('b', null, title(c)), l && h('time', null, day(l.at, true))), h('.p', null, h('span', null, !m && t?.size ? 'écrit…' : !m && dr && S.open !== c.id ? 'Brouillon : ' + dr : l ? preview(l) : 'Dis bonjour'), q && icon('clock'), !m && S.calls.has(c.id) && icon('phone'), !m && c.unread > 0 && h('span.pill', { 'aria-label': plural(c.unread, 'message non lu', 'messages non lus') }, c.unread > 99 ? '99+' : c.unread))));
+  return h('button.row', { type: 'button', 'aria-current': S.open === c.id && !m ? 'true' : null, onclick: () => { go(c.id); if (m) jump(m.id); } }, avc(c, '', on),
+    h('.b', null, h('.n', null, h('b', null, title(c)), l && h('time', null, day(l.at, true))), h('.p', null, h('span', null, !m && t?.size ? 'écrit…' : !m && dr && S.open !== c.id ? 'Brouillon : ' + dr : l ? preview(l) : 'Dis bonjour'), q && icon('clock'), !m && S.calls.has(c.id) && icon('phone'), !m && c.muted && icon('quiet'), !m && c.unread > 0 && h('span.pill', { class: c.muted ? 'mut' : '', 'aria-label': plural(c.unread, 'message non lu', 'messages non lus') }, c.unread > 99 ? '99+' : c.unread))));
 };
 const drawSide = () => {
-  if (!ui) return; const code = S.tab === 'code', wants = S.shares.reduce((n, s) => n + s.wanted.filter(w => !w.data).length, 0);
-  ui.seg.forEach((b, i) => { b.setAttribute('aria-selected', (i === 1) === code); const n = i ? wants : unread(), p = b.lastChild; p.hidden = !n || (i === 1) === code; p.textContent = n > 99 ? '99+' : n; });
-  ui.finder.hidden = ui.filters.hidden = code;
+  if (!ui) return; const code = S.tab === 'code', set = S.tab === 'set', wants = S.shares.reduce((n, s) => n + s.wanted.filter(w => !w.data).length, 0);
+  ui.seg.forEach((b, i) => { b.setAttribute('aria-selected', !set && (i === 1) === code); const n = i ? wants : unread(), p = b.lastChild; p.hidden = !n || (!set && (i === 1) === code); p.textContent = n > 99 ? '99+' : n; });
+  ui.finder.hidden = ui.filters.hidden = code || set; const u = me(); ui.self.hidden = set; ui.self.replaceChildren(avu(u, 's', link.up && !S.hidden), h('.b', null, h('b.ell', null, u.name), h('small', null, 'Paramètres')), icon('gear'));
   const at = ui.list.scrollTop;
-  if (code) ui.list.replaceChildren(...PAGES.map(([k, ic, t, s]) => h('button.row', { type: 'button', 'aria-current': S.page === k ? 'true' : null, onclick: () => page(k) }, h('.fi', null, icon(ic)), h('.b', null, h('.n', null, h('b', null, t)), h('.p', null, h('span', null, s()))))));
+  if (set) ui.list.replaceChildren(h('button.row.idc', { type: 'button', 'aria-label': 'Modifier mon profil', onclick: () => section('me') }, avu(u, 'l'), h('b', null, u.name), h('small', null, u.about || 'Ajoute une photo et une présentation')), ...SECTIONS.slice(1).map(([k, ic, t, s]) => h('button.row', { type: 'button', 'aria-current': S.sect === k ? 'true' : null, onclick: () => section(k) }, h('.fi', null, icon(ic)), h('.b', null, h('.n', null, h('b', null, t)), h('.p', null, h('span', null, s))))));
+  else if (code) ui.list.replaceChildren(...PAGES.map(([k, ic, t, s]) => h('button.row', { type: 'button', 'aria-current': S.page === k ? 'true' : null, onclick: () => page(k) }, h('.fi', null, icon(ic)), h('.b', null, h('.n', null, h('b', null, t)), h('.p', null, h('span', null, s()))))));
   else {
     ui.filters.replaceChildren(...[['all', 'Tout'], ['new', 'Non lus'], ['group', 'Groupes']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': S.filter === k ? 'true' : 'false', onclick: () => { S.filter = k; drawSide(); } }, t)));
     const f = S.find.trim().toLowerCase(); let cs = recent().filter(c => f ? title(c).toLowerCase().includes(f) : S.filter === 'new' ? c.unread : S.filter === 'group' ? c.group : true);
@@ -147,12 +165,14 @@ let findT; const find = () => { clearTimeout(findT); S.hits = null; drawSide(); 
 
 // ---- conversation -----------------------------------------------------------------
 const drawMain = bottom => {
+  if (S.tab === 'set') { ui.key = null; return drawSet(); }
+  sect = null;
   if (S.tab === 'code') { ui.key = null; return drawCode(); }
   const c = S.convs.get(S.open);
   if (!c) { ui.key = null; ui.text = null; ui.main.replaceChildren(h('.empty', null, h('h2', null, S.convs.size ? 'Choisis une conversation' : 'Ton groupe est prêt'), h('p', null, S.convs.size ? 'Ou commence-en une nouvelle.' : 'Invite une première personne : elle scanne un code QR, choisit son prénom, et vous discutez.'), me()?.owner && btn('Inviter quelqu’un', invite, '', 'plus'))); return; }
   if (ui.key !== c.id) frame(c);
   const o = other(c), live = S.calls.get(c.id), on = c.members.filter(m => S.online.has(m.id)).length;
-  ui.name.textContent = title(c); ui.sub.textContent = c.group ? `${plural(c.members.length, 'membre', 'membres')}, ${on} en ligne` : o.gone ? 'N’est plus dans le groupe' : S.online.has(o.id) ? 'En ligne' : 'Hors ligne';
+  ui.face.replaceChildren(avc(c)); ui.name.textContent = title(c); ui.sub.textContent = c.group ? `${plural(c.members.length, 'membre', 'membres')}, ${on} en ligne` : o.gone ? 'N’est plus dans le groupe' : S.online.has(o.id) ? 'En ligne' : 'Hors ligne';
   ui.joinBar.hidden = !live || call?.conv === c.id; if (live) ui.joinBar.firstChild.nextSibling.textContent = 'Appel en cours : ' + live.peers.map(p => user(p.user).name).join(', ');
   const stick = bottom || ui.thread.scrollHeight - ui.thread.scrollTop - ui.thread.clientHeight < 80, all = sorted(c.id), out = [], seen = new Map(ui.nodes);
   if (!S.full.has(c.id) && all.length >= 25) out.push(ui.older);
@@ -185,7 +205,7 @@ const frame = c => {
   ui.bar = h('.bar'); ui.goB = ib('send', 'Envoyer', send, { class: 'go' }); ui.micB = ib('mic', 'Enregistrer un message vocal', record);
   ui.cut = h('.net.phone', { role: 'status', hidden: link.up }, icon('net'), 'Pas de connexion. Tes messages partiront au retour.');
   const o = other(c);
-  ui.main.replaceChildren(h('header.head', null, ib('back', 'Retour', closePane, { class: 'back' }), av(title(c), color(c)), h('button.t', { type: 'button', onclick: () => details(c.id), 'aria-label': 'Détails de ' + title(c) }, ui.name, ui.sub), !o?.gone && [ib('phone', 'Appel vocal', () => dial(c.id, false)), ib('video', 'Appel vidéo', () => dial(c.id, true), { class: 'wide' }), S.owner && ib('screen', 'Partager une application', () => shareTo(c.id), { class: 'wide' })], ib('more', 'Plus', () => details(c.id))), ui.cut, ui.joinBar, ui.thread, ui.down, ui.typing,
+  ui.main.replaceChildren(h('header.head', null, ib('back', 'Retour', closePane, { class: 'back' }), ui.face = h('div'), h('button.t', { type: 'button', onclick: () => details(c.id), 'aria-label': 'Détails de ' + title(c) }, ui.name, ui.sub), !o?.gone && [ib('phone', 'Appel vocal', () => dial(c.id, false)), ib('video', 'Appel vidéo', () => dial(c.id, true), { class: 'wide' }), S.owner && ib('screen', 'Partager une application', () => shareTo(c.id), { class: 'wide' })], ib('more', 'Plus', () => details(c.id))), ui.cut, ui.joinBar, ui.thread, ui.down, ui.typing,
     h('.compose', null, ui.ctx, ui.ups, ui.pick, ui.bar)); ui.text.value = S.drafts.get(c.id) || ''; drawBar(true); requestAnimationFrame(grow);
   ui.main.ondragover = e => e.preventDefault(); ui.main.ondrop = e => { e.preventDefault(); if (e.dataTransfer.files.length && S.tab === 'chat') attach([...e.dataTransfer.files]); };
 };
@@ -244,7 +264,7 @@ const bubble = (c, m, first, seen, names) => {
     m.reply && !m.del && h('button.quote', { type: 'button', onclick: () => jump(m.reply) }, h('b', null, q ? user(q.from).name : 'Message'), h('span', null, q ? gist(q) : 'Voir le message cité')),
     m.del ? h('p.gone', null, 'Message supprimé') : m.kind === 'file' ? [media(m), m.text && h('p', null, rich(m.text, names))] : m.kind === 'code' ? codeBox(m) : m.kind === 'share' ? shareCard(m) : m.kind === 'feedback' ? [h('span.tag', null, icon('flag'), 'Retour' + (m.meta?.app ? ' sur ' + m.meta.app : '')), h('p', null, m.text), m.meta?.page && h('small.gone', null, m.meta.page + (m.meta.screen ? ', écran ' + m.meta.screen : ''))] : h('p', null, rich(m.text, names)),
     h('.meta', null, m.edited && 'modifié', hour(m.at), mine && !m.del && [icon(seen ? 'read' : 'check'), h('span.sr', null, seen ? 'lu' : 'envoyé')], !m.del && h('button', { type: 'button', class: 'act', 'aria-label': 'Actions sur ce message', onclick: () => actions(m) }, icon('more'))));
-  return h('.m', { class: (mine ? 'me' : '') + (first ? ' first' : '') }, !mine && (first ? av(u.name, u.color, 's') : h('span')), b,
+  return h('.m', { class: (mine ? 'me' : '') + (first ? ' first' : '') }, !mine && (first ? avu(u, 's') : h('span')), b,
     m.react && h('.re', null, Object.entries(m.react).map(([e, who]) => h('button', { type: 'button', 'aria-pressed': who.includes(S.me) ? 'true' : 'false', title: who.map(i => user(i).name).join(', '), 'aria-label': `${e}, ${who.map(i => user(i).name).join(', ')}`, onclick: () => run('react', { msg: m.id, emoji: e, on: !who.includes(S.me) }) }, e + ' ' + who.length))));
 };
 const actions = m => {
@@ -285,34 +305,38 @@ const record = async () => {
 
 // ---- fenêtres ---------------------------------------------------------------------------
 const people = () => [...S.users.values()].filter(u => u.id !== S.me && !u.gone).sort((a, b) => a.name.localeCompare(b.name));
-const compose = () => { const d = dialog('Nouvelle conversation', h('.menu', null, me().owner && h('button', { type: 'button', onclick: () => { d.close(); invite(); } }, icon('plus'), 'Inviter quelqu’un'), people().length > 1 && h('button', { type: 'button', onclick: () => { d.close(); group(); } }, icon('people'), 'Créer un groupe')), people().length ? h('div', null, people().map(u => h('button.row', { type: 'button', onclick: async () => { d.close(); const r = await run('direct', { user: u.id }); if (r.conv) wait(r.conv); } }, av(u.name, u.color, '', S.online.has(u.id)), h('.b', null, h('b', null, u.name))))) : h('p.lead', null, 'Il n’y a encore que toi ici.')); };
+const compose = () => { const d = dialog('Nouvelle conversation', h('.menu', null, me().owner && h('button', { type: 'button', onclick: () => { d.close(); invite(); } }, icon('plus'), 'Inviter quelqu’un'), people().length > 1 && h('button', { type: 'button', onclick: () => { d.close(); group(); } }, icon('people'), 'Créer un groupe')), people().length ? h('div', null, people().map(u => h('button.row', { type: 'button', onclick: async () => { d.close(); const r = await run('direct', { user: u.id }); if (r.conv) wait(r.conv); } }, avu(u, '', S.online.has(u.id)), h('.b', null, h('b', null, u.name), u.about && h('small', null, u.about))))) : h('p.lead', null, 'Il n’y a encore que toi ici.')); };
 const wait = (id, n = 0) => S.convs.has(id) ? go(id) : n < 40 && setTimeout(() => wait(id, n + 1), 50);
-const group = () => { const t = h('input', { type: 'text', maxLength: 80, placeholder: 'Famille, Projet L3…' }), pick = people().map(u => { const c = h('input', { type: 'checkbox' }); c.user = u.id; return [c, h('label.tick', null, c, av(u.name, u.color, 's'), u.name)]; }), d = dialog('Nouveau groupe', h('label.f', null, 'Nom du groupe', t), h('div', null, pick.map(p => p[1])), btn('Créer le groupe', async () => { const r = await run('group', { title: t.value, members: pick.filter(p => p[0].checked).map(p => p[0].user) }); if (r.conv) { d.close(); wait(r.conv); } })); t.focus(); };
+const group = () => { const t = h('input', { type: 'text', maxLength: 80, placeholder: 'Famille, Projet L3…' }), pick = people().map(u => { const c = h('input', { type: 'checkbox' }); c.user = u.id; return [c, h('label.tick', null, c, avu(u, 's'), u.name)]; }), d = dialog('Nouveau groupe', h('label.f', null, 'Nom du groupe', t), h('div', null, pick.map(p => p[1])), btn('Créer le groupe', async () => { const r = await run('group', { title: t.value, members: pick.filter(p => p[0].checked).map(p => p[0].user) }); if (r.conv) { d.close(); wait(r.conv); } })); t.focus(); };
 const showCode = (head, text, r) => dialog(head, h('p.lead', null, text), qr(r.url), h('p.ticket', null, r.code), h('.acts', null, btn('Copier le lien', () => copy(r.url), '', 'copy'), navigator.share && btn('Envoyer', () => navigator.share({ url: r.url }).catch(() => {}), 'q')), h('details', null, h('summary', null, 'Le téléphone affiche un avertissement ?'), h('p.lead', null, 'C’est normal : la liaison est chiffrée, mais le certificat est créé par ton ordinateur et non par une autorité. Choisis « Paramètres avancés », puis « Continuer ». Pour vérifier, compare l’empreinte du certificat :'), h('p.ticket', null, r.print.match(/.{1,4}/g).join(' '))));
 const invite = async () => { const r = await run('invite'); if (r.url) showCode('Inviter quelqu’un', 'La personne se connecte au même Wi-Fi que toi, puis scanne ce code avec l’appareil photo. Il est valable 24 heures.', r); };
 const device = async () => { const r = await run('device'); if (r.url) showCode('Ajouter mon téléphone', 'Scanne ce code avec ton autre appareil. Il ouvre TON compte : ne l’envoie à personne. Valable 10 minutes, une seule fois.', r); };
 const details = id => {
   const c = S.convs.get(id); if (!c) return; const mine = c.members.find(m => m.id === S.me), o = other(c), act = (ic, t, f, d) => h('button', { type: 'button', class: d ? 'd' : '', onclick: () => { dl.close(); f(); } }, icon(ic), t);
-  const members = c.group && h('div', null, c.members.map(m => h('.line', null, av(user(m.id).name, user(m.id).color, 's', S.online.has(m.id)), h('.g', null, user(m.id).name + (m.id === S.me ? ' (toi)' : ''), m.admin && h('small', null, 'Administrateur')), mine?.admin && m.id !== S.me && ib('more', 'Gérer ' + user(m.id).name, () => { dl.close(); const d = dialog(user(m.id).name, h('.menu', null, h('button', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: m.id, on: true, admin: !m.admin }); } }, icon('people'), m.admin ? 'Retirer le rôle d’administrateur' : 'Nommer administrateur'), h('button.d', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: m.id, on: false }); } }, icon('x'), 'Retirer du groupe'))); }))));
-  const add = () => { const left = people().filter(u => !c.members.some(m => m.id === u.id)); const d = dialog('Ajouter au groupe', left.length ? left.map(u => h('button.row', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: u.id, on: true }, u.name + ' a rejoint le groupe'); } }, av(u.name, u.color), h('.b', null, h('b', null, u.name)))) : h('p.lead', null, 'Tout le monde est déjà dans ce groupe.')); };
+  const members = c.group && h('div', null, c.members.map(m => h('.line', null, avu(user(m.id), 's', S.online.has(m.id)), h('.g', null, user(m.id).name + (m.id === S.me ? ' (toi)' : ''), m.admin && h('small', null, 'Administrateur')), mine?.admin && m.id !== S.me && ib('more', 'Gérer ' + user(m.id).name, () => { dl.close(); const d = dialog(user(m.id).name, h('.menu', null, h('button', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: m.id, on: true, admin: !m.admin }); } }, icon('people'), m.admin ? 'Retirer le rôle d’administrateur' : 'Nommer administrateur'), h('button.d', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: m.id, on: false }); } }, icon('x'), 'Retirer du groupe'))); }))));
+  const add = () => { const left = people().filter(u => !c.members.some(m => m.id === u.id)); const d = dialog('Ajouter au groupe', left.length ? left.map(u => h('button.row', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: u.id, on: true }, u.name + ' a rejoint le groupe'); } }, avu(u), h('.b', null, h('b', null, u.name)))) : h('p.lead', null, 'Tout le monde est déjà dans ce groupe.')); };
   const rename = () => { const t = h('input', { type: 'text', value: c.title, maxLength: 80 }), d = dialog('Renommer le groupe', h('label.f', null, 'Nom', t), btn('Enregistrer', async () => { const r = await run('group.title', { conv: id, title: t.value }); if (!r.err) d.close(); })); t.select(); };
   const sure = (t, p, b, f) => { const d = dialog(t, h('p.lead', null, p), h('.acts', null, btn(b, () => { d.close(); f(); }, 'd'), btn('Annuler', () => d.close(), 'q'))); };
-  const dl = dialog(title(c), members, h('.menu', null, !o?.gone && act('video', 'Appel vidéo', () => dial(id, true)), S.owner && !o?.gone && act('screen', 'Partager une application', () => shareTo(id)), act('find', 'Rechercher ici', () => { const t = h('input', { type: 'search', placeholder: 'Mot ou nom de fichier' }), out = h('div'), d = dialog('Rechercher dans ' + title(c), t, out); t.oninput = async () => { const r = await link.ask('search', { conv: id, q: t.value }); if (r.msgs) out.replaceChildren(...(r.msgs.length ? r.msgs.map(m => h('button.row', { type: 'button', onclick: () => { d.close(); jump(m.id); } }, h('.b', null, h('.n', null, h('b', null, user(m.from).name), h('time', null, day(m.at, true))), h('.p', null, h('span', null, gist(m)))))) : [h('p.lead', null, t.value.length > 1 ? 'Rien trouvé.' : '')])); }; t.focus(); }),
+  const dl = dialog(title(c), o && h('.idc', null, avu(o, 'l', S.online.has(o.id)), o.about && h('p', null, o.about)), members, h('.menu', null, act(c.muted ? 'bell' : 'quiet', c.muted ? 'Réactiver les notifications' : 'Mettre en silence', () => run('mute', { conv: id, on: !c.muted }, c.muted ? 'Notifications réactivées' : 'Conversation en silence')), !o?.gone && act('video', 'Appel vidéo', () => dial(id, true)), S.owner && !o?.gone && act('screen', 'Partager une application', () => shareTo(id)), act('find', 'Rechercher ici', () => { const t = h('input', { type: 'search', placeholder: 'Mot ou nom de fichier' }), out = h('div'), d = dialog('Rechercher dans ' + title(c), t, out); t.oninput = async () => { const r = await link.ask('search', { conv: id, q: t.value }); if (r.msgs) out.replaceChildren(...(r.msgs.length ? r.msgs.map(m => h('button.row', { type: 'button', onclick: () => { d.close(); jump(m.id); } }, h('.b', null, h('.n', null, h('b', null, user(m.from).name), h('time', null, day(m.at, true))), h('.p', null, h('span', null, gist(m)))))) : [h('p.lead', null, t.value.length > 1 ? 'Rien trouvé.' : '')])); }; t.focus(); }),
     c.group && mine?.admin && [act('people', 'Ajouter quelqu’un', add), act('edit', 'Renommer', rename)], c.group && act('x', 'Quitter le groupe', () => sure('Quitter « ' + c.title + ' » ?', 'Tu ne verras plus ses messages.', 'Quitter', () => run('group.member', { conv: id, user: S.me, on: false })), true),
     o && !o.gone && act('lock', S.blocked.has(o.id) ? 'Débloquer ' + o.name : 'Bloquer ' + o.name, () => run('block', { user: o.id, on: !S.blocked.has(o.id) }, S.blocked.has(o.id) ? 'Débloqué' : 'Bloqué').then(() => { S.blocked.has(o.id) ? S.blocked.delete(o.id) : S.blocked.add(o.id); }), !S.blocked.has(o.id)),
     o && !o.gone && me().owner && act('bin', 'Retirer ' + o.name + ' de LDEVLINK237', () => sure('Retirer ' + o.name + ' ?', 'Tous ses appareils seront déconnectés. Les messages déjà envoyés restent.', 'Retirer', () => run('remove', { user: o.id }, o.name + ' a été retiré')), true)));
 };
-const settings = () => {
-  const u = me(), n = h('input', { type: 'text', value: u.name, maxLength: 48 }), eco = h('input', { type: 'checkbox', checked: economy() }); let col = u.color; const cols = h('.acts', { role: 'group', 'aria-label': 'Couleur' }, [...Array(8).keys()].map(i => h('button.av.s', { type: 'button', class: 'c' + i, 'aria-label': 'Couleur ' + (i + 1), 'aria-pressed': i === col ? 'true' : 'false', onclick: e => { col = i; [...cols.children].forEach((x, j) => { x.setAttribute('aria-pressed', j === i); x.replaceChildren(...(j === i ? [icon('check')] : [])); }); } }, i === col && icon('check'))));
-  eco.onchange = () => { localStorage.setItem('ldv.eco', eco.checked ? '1' : '0'); draw(); call?.peers.forEach(p => call.limits(p)); };
-  const d = dialog('Réglages', h('label.f', null, 'Ton nom', n), cols, btn('Enregistrer', async () => { const r = await run('rename', { name: n.value, color: col }, 'Enregistré'); if (!r.err) d.close(); }), h('label.tick', null, eco, h('span', null, h('b', null, 'Mode économie'), h('small.gone', null, ' photos à la demande, voix et images allégées'))), h('p.lead', null, `Depuis l’ouverture : ${size(bytes.down)} reçus, ${size(bytes.up)} envoyés, hors appels.`),
-    h('.menu', null, h('button', { type: 'button', onclick: () => { d.close(); device(); } }, icon('phone'), 'Ajouter mon téléphone'), 'Notification' in window && Notification.permission === 'default' && h('button', { type: 'button', onclick: () => Notification.requestPermission().then(p => toast(p === 'granted' ? 'Notifications activées' : 'Notifications refusées')) }, icon('mail'), 'Activer les notifications'),
-      h('button.d', { type: 'button', onclick: async () => { d.close(); await link.ask('logout', { token: token() }); link.close(); setToken(null); S.queue = []; saveQueue(); location.reload(); } }, icon('open'), 'Se déconnecter de cet appareil')), h('p.gone', null, 'LDEVLINK237 ' + S.version));
-};
+// ---- paramètres ------------------------------------------------------------------------
+let sect = null; // page ouverte : gardée telle quelle pendant la synchronisation, pour ne pas effacer une saisie.
+const SECTIONS = [['me', 'user', 'Profil', 'Photo, nom, présentation'], ['look', 'look', 'Apparence', 'Thème, taille du texte'], ['bell', 'bell', 'Notifications', 'Sons, aperçu, silence'], ['data', 'disk', 'Données et stockage', 'Espace, fichiers, économie'],
+  ['safe', 'lock', 'Confidentialité', 'Présence, personnes bloquées'], ['dev', 'phone', 'Appareils', 'Où ton compte est ouvert'], ['adv', 'gear', 'Avancé', 'Réseau, dossiers, version']];
+let parts = null; const setup = m => m.makeSettings({ S, run, link, me, user, title, convs: () => recent(), chime: () => { rang = 0; chime(); }, close: () => closePane(), face: avu, save: f => save(f), device: () => device(),
+  show: m => { go(m.conv); jump(m.id); }, eco: () => call?.peers.forEach(p => call.limits(p)),
+  host, logout: async () => { await link.ask('logout', { token: token() }); link.close(); setToken(null); S.queue = []; saveQueue(); location.reload(); } });
+const drawSet = () => { if (!S.sect) return ui.main.replaceChildren();
+  // Chargé à la première ouverture : l'arrivée sur la messagerie reste légère.
+  if (!parts) { ui.main.replaceChildren(h('p.boot', { role: 'status' }, 'Ouverture…')); import('./settings.js').then(m => { parts ??= setup(m); draw(); }, () => ui.main.replaceChildren(h('.empty', null, 'Pas de connexion. Réessaie au retour du réseau.', btn('Réessayer', () => draw(), 'q')))); return; }
+  if (sect?.isConnected && sect.k === S.sect) { sect.refresh?.(); return; } sect = parts[S.sect](); sect.k = S.sect; ui.main.replaceChildren(sect); };
 
 // ---- appels --------------------------------------------------------------------------------
 let ringEl = null, ringT;
-const ring = e => { const inside = e.peers.some(p => p.user === S.me), first = e.peers.length === 1 && !inside, c = S.convs.get(e.conv); if (ringEl && ringEl.conv === e.conv && (inside || !e.peers.length)) { ringEl.remove(); ringEl = null; clearTimeout(ringT); } if (!first || call || ringEl || !c || S.blocked.has(e.peers[0].user) || Date.now() - e.began > 45000) return; const w = user(e.peers[0].user), end = () => { ringEl?.remove(); ringEl = null; }; ringEl = h('.ring', { role: 'alertdialog', 'aria-label': 'Appel de ' + w.name }, av(w.name, w.color), h('div', null, h('b.ell', null, w.name), h('small', null, c.group ? 'appelle dans ' + c.title : 't’appelle')), ib('x', 'Ignorer', end), btn('Répondre', () => { end(); dial(e.conv, false); }, '', 'phone')); ringEl.conv = e.conv; document.body.append(ringEl); navigator.vibrate?.([300, 200, 300]); ringT = setTimeout(end, 45000); };
+const ring = e => { const inside = e.peers.some(p => p.user === S.me), first = e.peers.length === 1 && !inside, c = S.convs.get(e.conv); if (ringEl && ringEl.conv === e.conv && (inside || !e.peers.length)) { ringEl.remove(); ringEl = null; clearTimeout(ringT); } if (!first || call || ringEl || !c || S.blocked.has(e.peers[0].user) || Date.now() - e.began > 45000) return; const w = user(e.peers[0].user), end = () => { ringEl?.remove(); ringEl = null; }; ringEl = h('.ring', { role: 'alertdialog', 'aria-label': 'Appel de ' + w.name }, avu(w), h('div', null, h('b.ell', null, w.name), h('small', null, c.group ? 'appelle dans ' + c.title : 't’appelle')), ib('x', 'Ignorer', end), btn('Répondre', () => { end(); dial(e.conv, false); }, '', 'phone')); ringEl.conv = e.conv; document.body.append(ringEl); if (!c.muted) { if (pref('sound')) chime(); if (document.hidden || !document.hasFocus()) alertUser(w.name, c.group ? 'appelle dans ' + c.title : 't’appelle', e.conv); } navigator.vibrate?.([300, 200, 300]); ringT = setTimeout(end, 45000); };
 const dial = async (id, video) => { if (call) return toast('Tu es déjà dans un appel.'); const c = S.convs.get(id); call = new Call(link, id, title(c), u => user(u ?? S.me), () => { call = null; draw(); }); const err = await call.start(video); if (err) { call = null; toast(err); } else { const l = S.calls.get(id); if (l) call.members(l.peers.filter(p => p.peer !== S.peer)); } draw(); };
 
 // ---- volet Code ------------------------------------------------------------------------------
@@ -341,7 +365,7 @@ const apps = () => {
 };
 const meet = () => shell('Réunions', 'Voix, caméra et écran, jusqu’à 8 appareils sur le même réseau. Tous les membres de la conversation peuvent entrer.', [...S.calls.values()].map(c => S.convs.has(c.conv) && h('section.box', null, h('.line', null, h('.g', null, h('h2', null, title(S.convs.get(c.conv))), h('small', null, c.peers.map(p => user(p.user).name).join(', '))), call?.conv === c.conv ? h('span.live', null, 'Tu y es') : btn('Rejoindre', () => dial(c.conv, false), '', 'phone')))),
   h('section.box', null, h('h2', null, 'Démarrer'), S.convs.size ? [h('label.f', null, 'Avec', chooser()), h('.acts', null, btn('Lancer la réunion', () => dial(S.target, false), '', 'mic'), btn('Avec caméra', () => dial(S.target, true), 'q', 'video'))] : h('p.lead', null, 'Invite d’abord quelqu’un.')));
-const back = () => { const l = allMsgs('feedback'); return shell('Retours', 'Pendant un essai, le bouton « Signaler » apparaît dans l’application. Chaque retour arrive ici et dans la conversation, avec la page concernée.', l.length ? h('.stack', null, l.map(m => h('section.box', null, h('.line', null, av(user(m.from).name, user(m.from).color, 's'), h('.g', null, h('b', null, user(m.from).name), h('small', null, [m.meta?.app, m.meta?.page, day(m.at) + ' ' + hour(m.at)].filter(Boolean).join(' · ')))), h('p', null, m.text), h('.acts', null, btn('Répondre', () => { go(m.conv); jump(m.id); replyTo(m); }, 'q', 'reply'))))) : h('.box', null, h('p.lead', null, 'Aucun retour pour l’instant.'))); };
+const back = () => { const l = allMsgs('feedback'); return shell('Retours', 'Pendant un essai, le bouton « Signaler » apparaît dans l’application. Chaque retour arrive ici et dans la conversation, avec la page concernée.', l.length ? h('.stack', null, l.map(m => h('section.box', null, h('.line', null, avu(user(m.from), 's'), h('.g', null, h('b', null, user(m.from).name), h('small', null, [m.meta?.app, m.meta?.page, day(m.at) + ' ' + hour(m.at)].filter(Boolean).join(' · ')))), h('p', null, m.text), h('.acts', null, btn('Répondre', () => { go(m.conv); jump(m.id); replyTo(m); }, 'q', 'reply'))))) : h('.box', null, h('p.lead', null, 'Aucun retour pour l’instant.'))); };
 let poll; const files = () => {
   if (!S.owner) return shell('Envoi direct', 'D’ordinateur à ordinateur, à la vitesse de votre réseau.', h('.box', null, h('p', null, 'Cet envoi part du programme installé sur un ordinateur. Dans une conversation, tu peux joindre un fichier jusqu’à 4 Go.')));
   clearTimeout(poll); const tick = async () => { if (S.tab !== 'code' || S.page !== 'files') return; const [r, t] = await Promise.all([link.ask('rx.status'), link.ask('tx.status')]); if (!r.err) S.rx = r; if (!t.err) S.tx = t; draw(); poll = setTimeout(tick, S.rx?.state === 'moving' || S.tx?.state === 'moving' ? 400 : 1200); }; poll = setTimeout(tick, S.rx ? 1000 : 0);

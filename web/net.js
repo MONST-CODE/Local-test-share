@@ -4,6 +4,8 @@ export const token = () => localStorage.getItem('ldv.token');
 export const setToken = t => t ? localStorage.setItem('ldv.token', t) : localStorage.removeItem('ldv.token');
 export const economy = () => localStorage.getItem('ldv.eco') === '1';
 
+export const pref = (k, d = true) => { const v = localStorage.getItem('ldv.' + k); return v === null ? d : v === '1'; };
+
 export const post = async (path, body) => {
   let r; try { r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
   catch { return { err: 'Pas de connexion. Vérifie que tu es sur le même réseau, puis réessaie.' }; }
@@ -82,5 +84,11 @@ export const blobUrl = async (file, mime) => {
   const u = URL.createObjectURL(new Blob([b], { type: mime })); cache.set(file.id, u);
   if (cache.size > 80) { const [k, v] = cache.entries().next().value; cache.delete(k); URL.revokeObjectURL(v); }
   return u;
+};
+// Photos de profil : petites, gardées jusqu'à la fermeture. Rend l'adresse si elle est déjà là.
+const faces = new Map();
+export const face = (id, ready) => {
+  if (!faces.has(id)) { faces.set(id, null); fetch('/api/file/' + id, { headers: auth() }).then(async r => { if (!r.ok) throw 0; const b = await r.blob(); bytes.down += b.size; faces.set(id, URL.createObjectURL(new Blob([b], { type: 'image/webp' }))); ready(); }).catch(() => setTimeout(() => faces.delete(id), 10000)); }
+  return faces.get(id);
 };
 export const cached = id => cache.has(id);

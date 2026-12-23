@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "engine/core/digest.hpp"
 #include "engine/core/random.hpp"
@@ -114,6 +115,63 @@ void files() {
     std::error_code ec; fs::remove_all(dir, ec);
 }
 
+void settings() {
+    const auto dir = temporary();
+    const std::vector<std::uint8_t> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 1, 2, 3}, svg{'<', 's', 'v', 'g', '>', ' ', ' ', ' ', ' ', ' ', ' ', ' '};
+    std::string t1, t2; UserId a = 0, b = 0; ConversationId ab = 0; std::uint64_t photo = 0;
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir));
+        { Store second(clock_ms); CHECK(!second.open(dir)); } // deux programmes, un seul journal.
+        a = s.add_user("Awa", true).value(); b = s.add_user("Boris", false).value(); ab = s.direct(a, b).value();
+        CHECK(s.set_about(a, "  Étudiante  ") && s.user(a)->about == "Étudiante" && !s.set_about(a, std::string(401, 'x')) && !s.set_about(a, "x\ny"));
+        CHECK(!s.set_photo(a, svg) && !s.set_photo(a, std::vector<std::uint8_t>(kMaxPhotoBytes + 1, 0xFF)) && s.user(a)->photo == 0);
+        CHECK(s.set_photo(a, png)); const auto first = s.user(a)->photo;
+        CHECK(first != 0 && s.can_read_file(b, *s.file(first)) && fs::file_size(s.file_path(first)) == png.size());
+        CHECK(s.set_photo(a, png)); photo = s.user(a)->photo;
+        CHECK(photo != first && !fs::exists(s.file_path(first)) && !s.can_read_file(b, *s.file(first))); // l'ancienne photo disparaît.
+        Store::Draft d; d.conversation = ab; d.client_id = "p"; d.kind = "file"; d.file = photo; CHECK(!s.post(b, d));
+        CHECK(s.to_json(*s.user(a))["photo"].id() == photo && s.to_json(*s.user(a))["hidden"].is_null());
+        // silence et présence : visibles de la personne seule
+        CHECK(s.set_muted(a, ab, true) && s.to_json(*s.conversation(ab), a)["muted"].truthy() && !s.to_json(*s.conversation(ab), b)["muted"].truthy() && !s.set_muted(99, ab, true));
+        CHECK(s.set_hidden(b, true) && s.sync(b, 0)["hidden"].truthy() && !s.sync(a, 0)["hidden"].truthy());
+        // appareils
+        t1 = s.issue_token(a, "Chrome sur Android").value(); t2 = s.issue_token(a, "Edge sur Windows").value();
+        const auto other = s.issue_token(b).value();
+        const auto list = s.devices(a, Store::device_key(t1));
+        CHECK(list.items().size() == 2);
+        std::string id2; for (const auto& x : list.items()) { CHECK(x["id"].text().size() == 16); if (!x["here"].truthy()) id2 = x["id"].text(); else CHECK(x["name"].text() == "Chrome sur Android"); }
+        CHECK(!s.revoke_device(b, id2) && s.user_of_token(t2) == a);
+        CHECK(s.revoke_device(a, id2) && s.user_of_token(t2) == 0 && s.user_of_token(t1) == a && !s.revoke_device(a, id2) && !s.revoke_device(a, ""));
+        t2 = s.issue_token(a).value();
+        CHECK(!s.revoke_others(a, Store::device_key(other)) && s.revoke_others(a, Store::device_key(t1)) && s.user_of_token(t2) == 0 && s.user_of_token(t1) == a && s.user_of_token(other) == b);
+        const auto rev = s.rev(); s.touch_device(a, Store::device_key(t1), "Chrome sur Android"); CHECK(s.rev() == rev);
+        // stockage
+        const auto c = s.add_user("Chantal", false).value();
+        const auto f = s.declare_file(a, ab, "photo.png", "image/png", 3).value(); std::ofstream(s.file_path(f)) << "abc"; CHECK(s.complete_file(a, f));
+        d = {}; d.conversation = ab; d.client_id = "q"; d.kind = "file"; d.file = f; const auto m = s.post(a, d).value();
+        CHECK(s.files(b, "", false, 0, 10).items().size() == 1 && s.files(b, "", true, 0, 10).items().empty() && s.files(a, "photo", true, 0, 10).items().size() == 1 && s.files(a, "voice", false, 0, 10).items().empty() && s.files(a, "", false, m, 10).items().empty());
+        CHECK(s.files(c, "", false, 0, 10).items().empty() && s.usage(c)["photo"]["bytes"].integer() == 0 && s.usage(b)["photo"]["bytes"].integer() == 3 && s.usage(b)["mine"].integer() == 0);
+        const auto lost = s.declare_file(a, ab, "abandon", "x", 5).value(); std::ofstream(s.file_path(lost)) << "abc";
+        CHECK(s.clean() == 0 && fs::exists(s.file_path(lost))); // trop récent : peut-être en pause.
+        fs::last_write_time(s.file_path(lost), fs::file_time_type::clock::now() - std::chrono::hours(25)); fs::last_write_time(s.file_path(f), fs::file_time_type::clock::now() - std::chrono::hours(99)); fs::last_write_time(s.file_path(photo), fs::file_time_type::clock::now() - std::chrono::hours(99));
+        CHECK(s.clean() == 3 && !fs::exists(s.file_path(lost)) && fs::exists(s.file_path(f)) && fs::exists(s.file_path(photo)));
+        CHECK(s.disk().files == 3 + png.size() && s.disk().journal > 0);
+    }
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 0 && s.user(a)->about == "Étudiante" && s.user(a)->photo == photo && s.user(b)->hidden && s.conversation(ab)->members.at(a).muted);
+        CHECK(s.devices(a, Store::device_key(t1)).items().size() == 1 && s.set_photo(a, {}) && s.user(a)->photo == 0 && !fs::exists(s.file_path(photo)));
+    }
+    { // journal écrit par la version précédente : un jeton sans nom ni date.
+        const auto old = temporary(); fs::create_directories(old);
+        std::ofstream(old / "journal.jsonl", std::ios::binary) << "{\"t\":\"user\",\"id\":1,\"name\":\"Awa\",\"color\":1,\"owner\":true}\n{\"t\":\"token\",\"user\":1,\"hash\":\"" << Store::device_key(std::string(64, 'a')) << "\"}\n";
+        { Store s(clock_ms); CHECK(s.open(old) && s.skipped_lines() == 0 && s.user_of_token(std::string(64, 'a')) == 1 && s.devices(1, "").items()[0]["name"].text() == "Appareil"); }
+        std::error_code ec; fs::remove_all(old, ec);
+    }
+    std::error_code ec; fs::remove_all(dir, ec);
+}
+
 void durability() {
     const auto dir = temporary();
     std::string token; UserId a = 0; ConversationId c = 0; std::uint64_t rev = 0;
@@ -155,7 +213,7 @@ void durability() {
 } // namespace
 
 int main() {
-    json(); messaging(); files(); durability();
-    std::printf("node_store: 4 cases, %d checks, %d failures\n", checks, failures);
+    json(); messaging(); files(); settings(); durability();
+    std::printf("node_store: 5 cases, %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

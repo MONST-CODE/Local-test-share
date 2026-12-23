@@ -160,6 +160,9 @@ void journal() {
         const auto a = s.add_user("Awa", true).value(), b = s.add_user("Boris", false).value(), c = s.add_user("Chantal", false).value();
         const auto g = s.create_group(a, "Équipe", {b}).value();
         (void)s.direct(a, c);
+        (void)s.set_about(a, "Étudiante"); std::vector<std::uint8_t> photo(72, 7); const std::uint8_t png[] = {0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}; std::copy(std::begin(png), std::end(png), photo.begin()); CHECK(s.set_photo(a, photo)); (void)s.set_hidden(b, true); (void)s.set_muted(b, g, true);
+        const auto phone = s.issue_token(b, "Chrome sur Android").value();
+        (void)s.touch_device(b, phone, "Chrome sur Android"); (void)s.issue_token(b, "Firefox sur Linux"); (void)s.revoke_others(b, s.device_key(phone));
         for (int i = 0; i < 12; ++i) { Store::Draft d; d.conversation = g; d.client_id = std::to_string(i); d.kind = "text"; d.text = "message " + std::to_string(i); const auto id = s.post(i % 2 ? a : b, d).value(); (void)s.react(a, id, "👍", true); (void)s.mark_read(b, g, id); }
     }
     std::string clean;
@@ -169,7 +172,7 @@ void journal() {
         { std::ofstream out(folder / "journal.jsonl", std::ios::binary | std::ios::trunc); const auto bad = mutate(mutate(clean)); out.write(bad.data(), static_cast<std::streamsize>(bad.size())); }
         Store s(clock);
         if (!s.open(folder)) continue; // refus explicite : acceptable.
-        for (UserId u = 1; u < 5; ++u) { (void)s.sync(u, 0); (void)s.search(u, 0, "message", 20); (void)s.history(u, 3, 0, 50); }
+        for (UserId u = 1; u < 5; ++u) { (void)s.sync(u, 0); (void)s.search(u, 0, "message", 20); (void)s.history(u, 3, 0, 50); if (s.user(u) != nullptr) { (void)s.devices(u, {}); (void)s.files(u, {}, false, 0, 40); (void)s.usage(u); } }
         if (s.owner() != 0) (void)s.create_group(s.owner(), "Suite", {});
     }
     std::error_code ec;
