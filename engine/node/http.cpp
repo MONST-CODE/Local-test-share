@@ -464,6 +464,12 @@ Result<Port> HttpServer::start(const IpAddress& address, Port port, std::shared_
     if (!made) return Result<Port>::failure(made.error());
     listener_ = std::move(made).value();
     if (auto r = listener_.set_exclusive_bind(true); !r) return Result<Port>::failure(r.error());
+#ifndef _WIN32
+    // Après un redémarrage, POSIX garde le port en TIME_WAIT : sans cette option, le
+    // nœud changerait de port et les liens déjà donnés ne marcheraient plus. Elle n'y
+    // permet pas à un autre programme de prendre un port en écoute.
+    if (auto r = listener_.set_address_reuse(true); !r) return Result<Port>::failure(r.error());
+#endif
     if (auto r = listener_.bind(address, port); !r) return Result<Port>::failure(r.error());
     if (auto r = listener_.listen(128); !r) return Result<Port>::failure(r.error());
     if (auto r = listener_.set_nonblocking(true); !r) return Result<Port>::failure(r.error());

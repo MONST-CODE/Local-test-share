@@ -18,8 +18,10 @@ const RATE = 50000 / 8, DELAY = 300, live = new Set(); let down = false, cuts = 
 const pipe = (from, to) => {
   let free = Date.now(); // les données avancent par paquets de 1 400 octets : une coupure ne perd que ce qui est en route.
   from.on('data', d => { carried += d.length; from.pause(); for (let i = 0; i < d.length; i += 1400) { const p = d.subarray(i, i + 1400), now = Date.now(); free = Math.max(free, now) + p.length / RATE * 1000 + (rnd(40) === 0 ? 400 : 0); setTimeout(() => { if (!to.destroyed) to.write(p); }, free - now + DELAY); } setTimeout(() => from.resume(), Math.max(0, free - Date.now() - 300)); });
+  // Une fin normale arrive APRÈS les données en route ; seule une coupure les perd.
+  from.on('end', () => setTimeout(() => { if (!to.destroyed) to.end(); }, Math.max(0, free - Date.now()) + DELAY));
 };
-const line = net.createServer({ highWaterMark: 2048 }, a => { if (down) return a.destroy(); const b = net.connect({ port: +lan.port, host: lan.hostname, highWaterMark: 2048 }); for (const s of [a, b]) { live.add(s); s.on('error', () => {}).on('close', () => { live.delete(s); a.destroy(); b.destroy(); }); } pipe(a, b); pipe(b, a); });
+const line = net.createServer({ highWaterMark: 2048, allowHalfOpen: true }, a => { if (down) return a.destroy(); const b = net.connect({ port: +lan.port, host: lan.hostname, highWaterMark: 2048, allowHalfOpen: true }); for (const s of [a, b]) { live.add(s); s.on('error', () => {}).on('close', () => { live.delete(s); a.destroy(); b.destroy(); }); } pipe(a, b); pipe(b, a); });
 await new Promise(r => line.listen(0, lan.hostname, r)); const slow = `https://${lan.hostname}:${line.address().port}`;
 const cut = async ms => { cuts++; down = true; for (const s of live) s.destroy(); await pause(ms); down = false; };
 try {

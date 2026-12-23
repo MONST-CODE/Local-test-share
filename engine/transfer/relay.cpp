@@ -216,6 +216,9 @@ Result<Port> Relay::start(const IpAddress& address, Port port) {
     if (!made) return Result<Port>::failure(made.error());
     Socket& listener = impl_->listener = std::move(made).value();
     if (auto r = listener.set_exclusive_bind(true); !r) return Result<Port>::failure(r.error());
+#ifndef _WIN32
+    if (auto r = listener.set_address_reuse(true); !r) return Result<Port>::failure(r.error()); // voir HttpServer::start.
+#endif
     if (auto r = listener.bind(address, port); !r) return Result<Port>::failure(r.error());
     if (auto r = listener.listen(128); !r) return Result<Port>::failure(r.error());
     if (auto r = listener.set_nonblocking(true); !r) return Result<Port>::failure(r.error());

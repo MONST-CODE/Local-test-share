@@ -40,13 +40,14 @@ node tests\web\run.mjs out\windows\release\bin\ldevlink237.exe
 | La politique de sécurité du projet partagé bloquait la passerelle | L'application partagée ne marchait pas | Politique adaptée sans être supprimée |
 | Le programme refusait de s'ouvrir sans réseau | Inutilisable Wi-Fi coupé | Il s'ouvre sur l'ordinateur et l'explique |
 | Des ports temporaires étaient cochés d'office au partage | Un testeur aurait pu atteindre un port imprévu | Décochés ; débogueurs interdits |
+| Sous Linux, le port changeait après un redémarrage rapide | Les liens déjà donnés ne marchaient plus | Le programme reprend le même port |
 | Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |
 
-L'avant-dernier est un vrai risque de sécurité : un débogueur ouvert permet d'exécuter du code sur l'ordinateur.
+Les ports cochés d'office étaient un vrai risque de sécurité : un débogueur ouvert permet d'exécuter du code sur l'ordinateur.
 
 ## Réseau faible
 
-À 50 kb/s, avec 300 ms de délai et des coupures répétées, 100 messages sont arrivés, sans doublon et dans l'ordre. Une photo de 40 Ko est arrivée entière en 5 à 7 essais automatiques.
+À 50 kb/s, avec 300 ms de délai et des coupures répétées, 100 messages sont arrivés, sans doublon et dans l'ordre. Une photo de 40 Ko est arrivée entière en 5 à 11 essais automatiques.
 
 ## Vitesse d'envoi
 
