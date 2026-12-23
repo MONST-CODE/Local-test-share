@@ -832,6 +832,48 @@ void lan_discovery_announce_and_listen() {
 }
 }
 
+// Un hôte qui refuse puis ferme aussitôt : le motif doit toujours atteindre l'invité,
+// même quand il arrive avec la fermeture. Répété, car tout tient à l'ordre d'arrivée.
+void lan_refusal_reason_survives_immediate_close() {
+    using namespace plpt::net;
+    SystemClock clock;
+    auto created = Socket::create(TransportProtocol::Tcp, IpFamily::Ipv4); REQUIRE(created);
+    Socket listener = std::move(created).value();
+    REQUIRE(listener.bind(IpAddress::loopback(IpFamily::Ipv4), Port{0}));
+    REQUIRE(listener.listen(16));
+    const auto port = listener.bound_port(); REQUIRE(port);
+    constexpr int kTurns = 25;
+    const auto reply = frame(plpt::model::MessageType::Error, SessionId{1}, ParticipantId{1}, 1,
+        encode(ErrorNotice{ErrorCode::CapacityExceeded, "capacité atteinte"}));
+    REQUIRE(reply);
+    std::thread host([&] {
+        for (int i = 0; i < kTurns; ++i) {
+            auto accepted = listener.accept(nullptr, nullptr);
+            if (!accepted) return;
+            Socket peer = std::move(accepted).value();
+            std::array<std::uint8_t, 4096> hello{};
+            (void)peer.receive(hello);
+            (void)write_all(peer, reply.value(), 2000ms);
+            peer.close();
+        }
+    });
+    int told = 0;
+    for (int i = 0; i < kTurns; ++i) {
+        GuestConfig config;
+        config.control_port = port.value().value;
+        config.guest_name = "Trop";
+        config.invite_code = generate_invite_code().value();
+        GuestClient guest(clock);
+        if (!guest.start(config)) continue;
+        (void)guest.wait_for([](const GuestSnapshot& s) { return s.phase == GuestPhase::Refused || s.phase == GuestPhase::Disconnected; }, 5s);
+        const auto view = guest.snapshot();
+        if (view->phase == GuestPhase::Refused && view->status_text == "capacité atteinte") ++told;
+        guest.stop();
+    }
+    host.join();
+    CHECK_EQ(told, kTurns);
+}
+
 void lan_resume_secret_binds_identity() {
     SystemClock clock;
     auto code = generate_invite_code(); REQUIRE(code);
@@ -2051,6 +2093,7 @@ int main(int argc, char** argv) {
     CASE(proc_parsers_and_fixtures); CASE(repeated_allocation_releases_fds);
 #endif
     CASE(lan_control_plane_host_and_guest); CASE(lan_data_plane_proxy_token_gate);
+    CASE(lan_refusal_reason_survives_immediate_close);
     CASE(lan_resume_secret_binds_identity);
     CASE(lan_group_channels_end_to_end);
     CASE(lan_channel_history_survives_restart);

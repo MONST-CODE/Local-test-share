@@ -58,6 +58,8 @@ L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre e
 | Ancien poste : l'hôte refusait un invité quand sa présentation et le début du chiffrement arrivaient ensemble | La vidéo ne démarrait jamais, selon quelques millisecondes de hasard | L'hôte lit exactement la présentation et laisse la suite au chiffrement |
 | Demander l'ouverture d'un dossier inconnu ouvrait celui de réception | Sans danger, mais trop permissif | Seuls deux noms sont acceptés |
 | La fenêtre reprenait le clavier à chaque redimensionnement | Une touche pouvait se perdre | Le clavier n'est pris que lorsque Windows le donne |
+| Ancien poste : l'invité jetait le motif d'un refus arrivé en même temps que la fermeture | « Connexion fermée » au lieu de « capacité atteinte » | Il lit d'abord tout ce qui est arrivé ; essai répété 25 fois |
+| Avec une ancienne version de WebView2, la page rouverte n'avait plus de lien avec la fenêtre | Alertes Windows et thème de la barre de titre perdus | L'application le vérifie et rouvre la page, trois fois au plus |
 | Sur un petit téléphone, un texte agrandi faisait sortir la page « Données et stockage » de l'écran | Texte coupé à droite, vu d'abord par GitHub sous Linux | Les colonnes ne dépassent plus l'écran |
 | « Automatique » était coupé dans le choix du thème sur téléphone | Texte illisible | Choix empilés sur petit écran |
 | Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |

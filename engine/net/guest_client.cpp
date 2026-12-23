@@ -359,7 +359,7 @@ Result<void> GuestClient::connect_and_authenticate() {
         if (!waited) return Result<void>::failure(waited.error());
         if (entries[1].readable) { wakeup_.drain(); continue; }
         if (!entries[0].readable && !entries[0].failed) continue;
-        if (entries[0].failed) {
+        if (!entries[0].readable) { // des octets restent à lire ? ils peuvent porter le motif.
             set_phase(GuestPhase::Disconnected, "connexion interrompue pendant l'authentification", ErrorCode::Disconnected);
             return Result<void>::failure({ErrorCode::Disconnected, "connexion interrompue", "guest"});
         }
@@ -390,14 +390,20 @@ Result<void> GuestClient::connect_and_authenticate() {
                 break;
             }
         }
-        if (has_fatal) {
-            set_phase(feed_failed ? GuestPhase::Refused : GuestPhase::Disconnected,
-                feed_failed ? "flux de contrôle invalide : " + fatal.message : fatal.message, fatal.code);
-            return Result<void>::failure(fatal);
-        }
-        if (closed_by_peer) {
+        // Le motif d'un refus et la fermeture arrivent souvent ensemble : on lit d'abord les
+        // trames reçues, et on ne conclut à une coupure qu'ensuite.
+        const auto cut = [&]() -> Result<void> {
+            if (has_fatal) {
+                set_phase(GuestPhase::Disconnected, fatal.message, fatal.code);
+                return Result<void>::failure(fatal);
+            }
             set_phase(GuestPhase::Disconnected, "l'hôte a fermé la connexion pendant l'authentification", ErrorCode::Disconnected);
             return Result<void>::failure({ErrorCode::Disconnected, "connexion fermée par l'hôte", "guest"});
+        };
+        if (feed_failed || (drained == 0 && (has_fatal || closed_by_peer))) {
+            if (!feed_failed) return cut();
+            set_phase(GuestPhase::Refused, "flux de contrôle invalide : " + fatal.message, fatal.code);
+            return Result<void>::failure(fatal);
         }
         if (drained == 0) continue;
         bool progress = true;
@@ -546,6 +552,7 @@ Result<void> GuestClient::connect_and_authenticate() {
             // envoyer, mais les accepter évite de couper une session fonctionnelle.
             handle_frame(envelope);
         }
+        if (has_fatal || closed_by_peer) return cut();
     }
     set_phase(GuestPhase::Disconnected, "aucune réponse de l'hôte dans le délai d'authentification", ErrorCode::TimedOut);
     return Result<void>::failure({ErrorCode::TimedOut, "authentification expirée", "guest"});
