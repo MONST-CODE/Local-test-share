@@ -1,6 +1,6 @@
 # Tests, défauts corrigés et mesures
 
-Tout a été exécuté le 22 décembre 2026 sur un seul ordinateur : Windows 11, i5-8350U, 8 Go de mémoire.
+Les résultats du premier tableau datent du 22 décembre 2026, sur un seul ordinateur : Windows 11, i5-8350U, 8 Go de mémoire. Les tests automatiques de GitHub ont ensuite tourné le 23 décembre, sous Windows et Linux.
 
 ## Résultats sur la version optimisée
 
@@ -20,9 +20,9 @@ Le nœud a aussi été testé dans une version qui s'arrête au premier comporte
 
 **Non exécuté sur cet ordinateur :**
 
-- `build.bat` en entier, car il manque ici des paquets que je n'ai pas installés sans accord. Les mêmes fichiers ont été compilés par un autre script, avec les mêmes avertissements traités comme des erreurs. Le script lui-même reste à confirmer par les tests automatiques de GitHub.
+- `build.bat` en entier, car il manque ici des paquets que je n'ai pas installés sans accord. Les mêmes fichiers ont été compilés par un autre script, avec les mêmes avertissements traités comme des erreurs. GitHub, lui, exécute le vrai script : il passe.
 - La version Linux et l'analyse mémoire ASan : exécutées sur GitHub, voir plus bas.
-- Les suites `devlink-browser-tests`, `devlink-share-tests` et `devlink-desktop-e2e-tests` de l'ancien poste.
+- Les suites `devlink-browser-tests`, `devlink-share-tests` et `devlink-desktop-e2e-tests` de l'ancien poste : exécutées sur GitHub.
 
 Relancer les suites externes, en 45 secondes environ :
 
@@ -41,6 +41,7 @@ node tests\web\run.mjs out\windows\release\bin\ldevlink237.exe
 | Le programme refusait de s'ouvrir sans réseau | Inutilisable Wi-Fi coupé | Il s'ouvre sur l'ordinateur et l'explique |
 | Des ports temporaires étaient cochés d'office au partage | Un testeur aurait pu atteindre un port imprévu | Décochés ; débogueurs interdits |
 | Sous Linux, le port changeait après un redémarrage rapide | Les liens déjà donnés ne marchaient plus | Le programme reprend le même port |
+| Ancien poste : l'hôte refusait un invité quand sa présentation et le début du chiffrement arrivaient ensemble | La vidéo ne démarrait jamais, selon quelques millisecondes de hasard | L'hôte lit exactement la présentation et laisse la suite au chiffrement |
 | Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |
 
 Les ports cochés d'office étaient un vrai risque de sécurité : un débogueur ouvert permet d'exécuter du code sur l'ordinateur.
@@ -64,7 +65,16 @@ Sur cet ordinateur, c'est le disque qui limite. Un câble réseau courant (1 Gb/
 
 Avant ce travail, ils échouaient sous Windows et Linux :
 
-- **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`. **Tout passe maintenant** ([exécution du commit 2483f51](https://github.com/MONST-CODE/Local-test-share/actions/runs/51169190489)) : analyse mémoire ASan et UBSan, versions debug et optimisée, archive finale.
-- **Windows :** GitHub installait la dernière version de SDL3 alors que le script exige une version précise. La bonne version est maintenant installée, après contrôle de son empreinte. Résultat à consulter dans l'onglet *Actions* du dépôt.
+- **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`.
+- **Windows :** GitHub installait les dernières versions de SDL3 et d'OpenSSL, incompatibles avec le projet, et il manquait WebView2Loader. Les versions exactes sont maintenant installées, après contrôle de leur empreinte.
 
-Les nouvelles suites C++ sont lancées par les deux scripts, et les suites Node.js par GitHub directement.
+**Tout passe maintenant sous Windows et Linux** ([exécution du commit 43d53af](https://github.com/MONST-CODE/Local-test-share/actions/runs/51358817496)) : versions debug et optimisée, archive finale, et les quatre suites Node.js sans aucune ignorée.
+
+| Étape | Linux | Windows |
+|---|---|---|
+| Analyse mémoire ASan et UBSan | Réussie | **Ignorée** : outil absent de MSYS2 UCRT64 |
+| Tests par données aléatoires (libFuzzer) | Réussis | **Ignorés** : même raison |
+
+Ces deux contrôles ne couvrent donc pas le code propre à Windows.
+
+Les nouvelles suites C++ sont lancées par les deux scripts, et les suites Node.js par GitHub directement. Ces machines ne remplacent pas un essai entre deux vrais appareils, qui reste à faire.
