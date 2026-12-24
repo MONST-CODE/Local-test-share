@@ -263,10 +263,50 @@ void statuses() {
     { const auto seen = Store::inspect(dir); CHECK(seen && seen.value().missing == 0); }
     std::error_code ec; fs::remove_all(dir, ec);
 }
+
+void polls() {
+    const fs::path dir = temporary();
+    UserId a = 0, b = 0, c = 0; ConversationId g = 0; MessageId one = 0, many = 0;
+    const auto draft = [&](const char* cid, const char* body, std::vector<std::string> options, int multi = 0) {
+        Store::Draft d; d.conversation = g; d.client_id = cid; d.kind = "poll"; d.text = body;
+        Json list = Json::list(); for (const auto& o : options) list.push(o);
+        d.meta = Json::map({{"options", list}, {"multi", multi}, {"closed", 1}, {"pirate", "x"}});
+        return d;
+    };
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir));
+        a = s.add_user("Awa", true).value(); b = s.add_user("Boris", false).value(); c = s.add_user("Chantal", false).value();
+        g = s.create_group(a, "Cours", {b}).value();
+        CHECK(!s.post(a, draft("1", "Jour ?", {"Lundi"})) && !s.post(a, draft("2", "Jour ?", {"Lundi", " Lundi "})) && !s.post(a, draft("3", "Jour ?", {"Lundi", " "})) && !s.post(a, draft("4", " ", {"A", "B"})));
+        CHECK(!s.post(a, draft("5", "Jour ?", {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"})) && !s.post(a, draft("6", "Jour ?", {"A", std::string(801, 'x')})) && !s.post(a, draft("7", std::string(801, 'x').c_str(), {"A", "B"})) && !s.post(c, draft("8", "Jour ?", {"A", "B"})));
+        one = s.post(a, draft("9", "Jour ?", {"Lundi", "Mardi"})).value(); many = s.post(b, draft("10", "Quoi ?", {"Riz", "Ndolé", "Eru"}, 1)).value();
+        CHECK(!s.message(one)->meta["closed"].truthy() && s.message(one)->meta["pirate"].is_null() && !s.message(one)->meta["multi"].truthy()); // on ne publie pas un sondage déjà clos.
+        const auto picks = [&](MessageId id, UserId who) { const auto& v = s.message(id)->votes; const auto it = v.find(who); return it == v.end() ? 0U : it->second; };
+        CHECK(s.vote(a, one, 0, true) && picks(one, a) == 1 && s.vote(a, one, 1, true) && picks(one, a) == 2 && s.vote(b, one, 1, true)); // un seul choix : le nouveau remplace.
+        const auto rev = s.rev();
+        CHECK(s.vote(a, one, 1, true) && s.vote(a, one, 0, false) && s.rev() == rev); // renvoi sans effet.
+        CHECK(!s.vote(c, one, 0, true) && !s.vote(a, one, 2, true) && !s.vote(a, one, -1, true) && !s.vote(a, one, 64, true) && !s.vote(a, 999, 0, true));
+        CHECK(s.vote(a, many, 0, true) && s.vote(a, many, 2, true) && picks(many, a) == 5 && s.vote(a, many, 0, false) && picks(many, a) == 4);
+        const auto plain = s.post(a, text(g, "11", "Bonjour")).value();
+        CHECK(!s.vote(a, plain, 0, true) && !s.close_poll(a, plain) && !s.edit(a, one, "Autre question"));
+        CHECK(!s.close_poll(b, one) && !s.close_poll(c, one) && s.close_poll(a, many) && s.close_poll(a, one) && s.close_poll(a, one) && !s.vote(b, one, 0, true) && !s.vote(a, one, 1, false)); // l'administratrice clôt aussi celui de Boris.
+        const auto late = s.add_user("Didier", false).value();
+        CHECK(s.set_member(a, g, late, true, false) && !s.vote(late, many, 0, true));
+    }
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 0 && s.message(one)->votes.size() == 2 && s.message(one)->meta["closed"].truthy() && s.message(many)->votes.at(a) == 4);
+        const auto sent = s.history(b, g, 0, 50).dump();
+        CHECK(sent.find("\"votes\":[[],[" + std::to_string(a) + "," + std::to_string(b) + "]]") != std::string::npos);
+        CHECK(s.erase(a, one) && s.message(one)->votes.empty() && !s.vote(b, one, 0, true));
+    }
+    std::error_code ec; fs::remove_all(dir, ec);
+}
 } // namespace
 
 int main() {
-    json(); messaging(); files(); settings(); durability(); statuses();
-    std::printf("node_store: 6 cases, %d checks, %d failures\n", checks, failures);
+    json(); messaging(); files(); settings(); durability(); statuses(); polls();
+    std::printf("node_store: 7 cases, %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

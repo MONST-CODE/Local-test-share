@@ -748,6 +748,8 @@ Json Node::handle(Client& client, const Json& r) {
     if (op == "edit") return outcome(store_.edit(me, r["msg"].id(), r["text"].text()));
     if (op == "delete") return outcome(store_.erase(me, r["msg"].id()));
     if (op == "react") return outcome(store_.react(me, r["msg"].id(), r["emoji"].text(), r["on"].truthy()));
+    if (op == "poll.vote") return outcome(store_.vote(me, r["msg"].id(), r["option"].integer(-1), r["on"].truthy()));
+    if (op == "poll.close") return outcome(store_.close_poll(me, r["msg"].id()));
     if (op == "history") return Json::map({{"ok", true}, {"msgs", store_.history(me, conv, r["before"].id(), 50)}});
     if (op == "search") return Json::map({{"ok", true}, {"msgs", store_.search(me, conv, r["q"].text(), 60)}});
     if (op == "direct") {

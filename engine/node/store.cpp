@@ -75,7 +75,7 @@ std::string_view file_kind(const Message& m, const Attachment& f) {
 }
 constexpr std::int64_t kSeenEveryMs = 3600 * 1000;
 
-bool client_kind(std::string_view kind) { return kind == "text" || kind == "code" || kind == "file" || kind == "feedback"; }
+bool client_kind(std::string_view kind) { return kind == "text" || kind == "code" || kind == "file" || kind == "feedback" || kind == "poll"; }
 
 } // namespace
 
@@ -240,14 +240,17 @@ bool Store::apply(const Json& e) {
         if (!m.client_id.empty()) client_ids_[{m.sender, m.client_id}] = id;
         by_rev_[m.rev] = id;
         messages_.emplace(id, std::move(m));
-    } else if (t == "edit" || t == "del" || t == "react" || t == "meta") {
+    } else if (t == "edit" || t == "del" || t == "react" || t == "meta" || t == "vote") {
         const auto m = messages_.find(id);
         if (m == messages_.end()) return false;
         if (t == "edit") { m->second.text = e["text"].text(); m->second.edited = e["at"].integer(); }
         else if (t == "meta") m->second.meta = e["meta"];
         else if (t == "del") {
             m->second.deleted = true;
-            m->second.text.clear(); m->second.meta = Json(); m->second.file = 0; m->second.reactions.clear();
+            m->second.text.clear(); m->second.meta = Json(); m->second.file = 0; m->second.reactions.clear(); m->second.votes.clear();
+        } else if (t == "vote") {
+            const auto picks = static_cast<std::uint32_t>(e["picks"].integer());
+            if (picks != 0) m->second.votes[e["who"].id()] = picks; else m->second.votes.erase(e["who"].id());
         } else {
             const std::string emoji(e["emoji"].text());
             auto& who = m->second.reactions[emoji];
@@ -544,6 +547,21 @@ Result<MessageId> Store::post(UserId sender, Draft d) {
     if (d.kind == "code") keep_text("lang", 24);
     if (d.kind == "text") keep_text("status", 240); // réponse à un statut : son début, pour s'y retrouver.
     if (d.kind == "file") { keep_int("w", 20000); keep_int("h", 20000); keep_int("ms", 3600000); keep_int("voice", 1); }
+    if (d.kind == "poll") {
+        if (d.text.size() > kMaxPollText) return refuse<MessageId>(ErrorCode::InvalidArgument, "La question est trop longue.");
+        Json options = Json::list();
+        std::set<std::string> known;
+        for (const auto& one : d.meta["options"].items()) {
+            const std::string option = trimmed(one.text());
+            if (option.empty() || option.size() > kMaxPollText || !valid_text(option)) return refuse<MessageId>(ErrorCode::InvalidArgument, "Un choix du sondage est vide ou trop long.");
+            if (!known.insert(option).second) return refuse<MessageId>(ErrorCode::InvalidArgument, "Deux choix du sondage sont identiques.");
+            if (known.size() > kMaxPollOptions) return refuse<MessageId>(ErrorCode::InvalidArgument, "Un sondage a dix choix au maximum.");
+            options.push(option);
+        }
+        if (known.size() < 2) return refuse<MessageId>(ErrorCode::InvalidArgument, "Un sondage demande au moins deux choix.");
+        meta = Json::map({{"options", std::move(options)}});
+        keep_int("multi", 1);
+    }
     if (d.kind == "feedback") { keep_text("app", 80); keep_text("page", 200); keep_text("screen", 40); keep_int("level", 3); }
     const MessageId id = next_;
     Json e = Json::map({{"t", "msg"}, {"id", id}, {"conv", d.conversation}, {"from", sender}, {"cid", d.client_id}, {"kind", d.kind}, {"text", d.text}, {"at", clock_()}});
@@ -599,6 +617,29 @@ Result<void> Store::react(UserId actor, MessageId id, std::string_view emoji, bo
     if (emoji.empty() || emoji.size() > 32 || ascii || static_cast<unsigned char>(emoji.front()) < 0x80 || !valid_text(emoji)) return refuse<void>(ErrorCode::InvalidArgument, "Réaction inconnue.");
     if (on && m->reactions.size() >= 12 && m->reactions.count(std::string(emoji)) == 0) return refuse<void>(ErrorCode::CapacityExceeded, "Trop de réactions différentes.");
     return commit(Json::map({{"t", "react"}, {"id", id}, {"who", actor}, {"emoji", emoji}, {"on", on}}), false);
+}
+
+Result<void> Store::vote(UserId actor, MessageId id, std::int64_t option, bool on) {
+    const Message* m = message(id);
+    if (m == nullptr || m->deleted || m->kind != "poll" || !can_see(actor, *m)) return refuse<void>(ErrorCode::NotFound, "Sondage introuvable.");
+    if (m->meta["closed"].truthy()) return refuse<void>(ErrorCode::PermissionDenied, "Ce sondage est clos.");
+    if (option < 0 || option >= static_cast<std::int64_t>(m->meta["options"].items().size())) return refuse<void>(ErrorCode::InvalidArgument, "Ce choix n'existe pas.");
+    const auto had = m->votes.find(actor);
+    const std::uint32_t before = had == m->votes.end() ? 0 : had->second, bit = std::uint32_t{1} << option;
+    const std::uint32_t after = !on ? before & ~bit : m->meta["multi"].truthy() ? before | bit : bit;
+    if (after == before) return ok(); // renvoi : rien à écrire.
+    return commit(Json::map({{"t", "vote"}, {"id", id}, {"who", actor}, {"picks", static_cast<std::uint64_t>(after)}}));
+}
+
+Result<void> Store::close_poll(UserId actor, MessageId id) {
+    const Message* m = message(id);
+    if (m == nullptr || m->deleted || m->kind != "poll" || !can_see(actor, *m)) return refuse<void>(ErrorCode::NotFound, "Sondage introuvable.");
+    const Conversation& c = conversations_.at(m->conversation);
+    if (m->sender != actor && !(c.group && c.members.at(actor).admin)) return refuse<void>(ErrorCode::PermissionDenied, "Seul l'auteur ou un administrateur peut clore ce sondage.");
+    if (m->meta["closed"].truthy()) return ok();
+    Json meta = m->meta;
+    meta.set("closed", 1);
+    return set_meta(id, std::move(meta));
 }
 
 Result<void> Store::mark_read(UserId who, ConversationId conv, MessageId upto) {
@@ -873,6 +914,15 @@ Json Store::to_json(const Message& m) const {
         Json all = Json::map();
         for (const auto& [emoji, who] : m.reactions) { Json ids = Json::list(); for (const UserId id : who) ids.push(id); all.set(emoji, std::move(ids)); }
         j.set("react", std::move(all));
+    }
+    if (!m.votes.empty()) {
+        Json all = Json::list();
+        for (std::size_t i = 0; i < m.meta["options"].items().size(); ++i) {
+            Json ids = Json::list();
+            for (const auto& [who, picks] : m.votes) if ((picks >> i & 1U) != 0) ids.push(who);
+            all.push(std::move(ids));
+        }
+        j.set("votes", std::move(all));
     }
     return j;
 }

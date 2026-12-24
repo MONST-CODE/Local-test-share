@@ -155,7 +155,7 @@ const unread = () => [...S.convs.values()].reduce((n, c) => n + (c.muted ? 0 : c
 const gist = m => preview(m, true);
 const preview = (m, bare) => {
   if (m.del) return 'Message supprimé'; const who = m.from === S.me ? 'Toi : ' : S.convs.get(m.conv)?.group && m.from ? user(m.from).name + ' : ' : '';
-  return (bare ? '' : who) + (m.kind === 'file' ? m.meta?.voice ? 'Message vocal, ' + clock(m.meta.ms) : /^image\//.test(m.file?.mime) ? 'Photo' + (m.text ? ' : ' + m.text : '') : m.file?.name : m.kind === 'code' ? 'Extrait de code' : m.kind === 'share' ? 'Application partagée : ' + m.text : m.kind === 'call' ? 'Appel' : m.kind === 'feedback' ? 'Retour : ' + m.text : m.text);
+  return (bare ? '' : who) + (m.kind === 'file' ? m.meta?.voice ? 'Message vocal, ' + clock(m.meta.ms) : /^image\//.test(m.file?.mime) ? 'Photo' + (m.text ? ' : ' + m.text : '') : m.file?.name : m.kind === 'code' ? 'Extrait de code' : m.kind === 'poll' ? 'Sondage : ' + m.text : m.kind === 'share' ? 'Application partagée : ' + m.text : m.kind === 'call' ? 'Appel' : m.kind === 'feedback' ? 'Retour : ' + m.text : m.text);
 };
 const row = (c, m) => {
   const l = m || sorted(c.id).at(-1), t = S.typing.get(c.id), on = !c.group && S.online.has(other(c).id), q = S.queue.some(x => x.conv === c.id), dr = S.drafts.get(c.id);
@@ -196,14 +196,15 @@ const drawMain = bottom => {
   for (const m of all) {
     if (!prev || !sameDay(prev.at, m.at)) { out.push(h('p.day', null, day(m.at))); prev = null; }
     const first = !prev || prev.from !== m.from || m.at - prev.at > 3e5 || prev.kind === 'call', seenBy = m.from === S.me ? readers.length && readers.every(r => r.read >= m.id) : false;
-    const key = `${m.rev}|${first}|${seenBy}|${S.shown.has(m.id)}|${economy()}|${m.reply ? list(c.id).get(m.reply)?.rev : ''}|${m.kind === 'share' ? S.shares.length : ''}`;
+    const key = `${m.rev}|${first}|${seenBy}|${S.shown.has(m.id)}|${economy()}|${m.reply ? list(c.id).get(m.reply)?.rev : ''}|${m.kind === 'share' ? S.shares.length : m.kind === 'poll' ? !!polls : ''}`;
     let n = ui.nodes.get(m.id); if (!n || n.key !== key) { const el = bubble(c, m, first, seenBy, names); if (!n && ui.ready) el.classList.add('new'); n = { el, key }; ui.nodes.set(m.id, n); } seen.delete(m.id); out.push(n.el); prev = m;
   }
   for (const id of seen.keys()) ui.nodes.delete(id);
   for (const q of S.queue.filter(q => q.conv === c.id)) out.push(h('.m.me.first', null, h('.bub', null, q.kind === 'code' ? codeBox(q) : h('p', null, q.text), h('.meta', null, hour(q.at), icon('clock'), h('span.sr', null, 'en attente'))), q.err && h('button.fail', { type: 'button', onclick: () => { S.queue = S.queue.filter(x => x !== q); saveQueue(); if (ui.text && !ui.text.value) { ui.text.value = q.text; grow(); } draw(); } }, q.err + ' Toucher pour reprendre le texte.')));
   if (!all.length && !S.queue.length) out.push(h('.empty', null, h('h2', null, c.group ? 'Le groupe est créé' : 'Dis bonjour à ' + title(c)), h('p', null, 'Les messages restent sur l’ordinateur qui héberge ce groupe.')));
   // Ne toucher qu'aux nœuds qui changent : la lecture d'un vocal ou une sélection de texte survit.
-  let at = ui.thread.firstChild; for (const n of out) { if (n === at) at = at.nextSibling; else ui.thread.insertBefore(n, at); } while (at) { const n = at.nextSibling; at.remove(); at = n; }
+  const held = document.activeElement?.dataset.f; let at = ui.thread.firstChild; for (const n of out) { if (n === at) at = at.nextSibling; else ui.thread.insertBefore(n, at); } while (at) { const n = at.nextSibling; at.remove(); at = n; }
+  if (held && !document.activeElement?.dataset.f) ui.thread.querySelector(`[data-f="${held}"]`)?.focus({ preventScroll: true });
   ui.ready = true; ui.ups.replaceChildren(...S.ups.filter(u => u.conv === c.id).map(u => u.el));
   if (stick) ui.thread.scrollTop = ui.thread.scrollHeight; drawTyping(); markRead();
 };
@@ -279,7 +280,7 @@ const bubble = (c, m, first, seen, names) => {
     c.group && !mine && first && h('span.who', { class: 'n' + u.color }, u.name),
     m.reply && !m.del && h('button.quote', { type: 'button', onclick: () => jump(m.reply) }, h('b', null, q ? user(q.from).name : 'Message'), h('span', null, q ? gist(q) : 'Voir le message cité')),
     m.meta?.status && !m.del && h('.quote', null, h('b', null, mine ? 'Réponse à son statut' : 'Réponse à ton statut'), h('span', null, m.meta.status)),
-    m.del ? h('p.gone', null, 'Message supprimé') : m.kind === 'file' ? [media(m), m.text && h('p', null, rich(m.text, names))] : m.kind === 'code' ? codeBox(m) : m.kind === 'share' ? shareCard(m) : m.kind === 'feedback' ? [h('span.tag', null, icon('flag'), 'Retour' + (m.meta?.app ? ' sur ' + m.meta.app : '')), h('p', null, m.text), m.meta?.page && h('small.gone', null, m.meta.page + (m.meta.screen ? ', écran ' + m.meta.screen : ''))] : h('p', null, rich(m.text, names)),
+    m.del ? h('p.gone', null, 'Message supprimé') : m.kind === 'file' ? [media(m), m.text && h('p', null, rich(m.text, names))] : m.kind === 'code' ? codeBox(m) : m.kind === 'poll' ? pollCard(m) : m.kind === 'share' ? shareCard(m) : m.kind === 'feedback' ? [h('span.tag', null, icon('flag'), 'Retour' + (m.meta?.app ? ' sur ' + m.meta.app : '')), h('p', null, m.text), m.meta?.page && h('small.gone', null, m.meta.page + (m.meta.screen ? ', écran ' + m.meta.screen : ''))] : h('p', null, rich(m.text, names)),
     h('.meta', null, m.edited && 'modifié', hour(m.at), mine && !m.del && [icon(seen ? 'read' : 'check'), h('span.sr', null, seen ? 'lu' : 'envoyé')], !m.del && h('button', { type: 'button', class: 'act', 'aria-label': 'Actions sur ce message', onclick: () => actions(m) }, icon('more'))));
   return h('.m', { class: (mine ? 'me' : '') + (first ? ' first' : '') }, !mine && (first ? avu(u, 's') : h('span')), b,
     m.react && h('.re', null, Object.entries(m.react).map(([e, who]) => h('button', { type: 'button', 'aria-pressed': who.includes(S.me) ? 'true' : 'false', title: who.map(i => user(i).name).join(', '), 'aria-label': `${e}, ${who.map(i => user(i).name).join(', ')}`, onclick: () => run('react', { msg: m.id, emoji: e, on: !who.includes(S.me) }) }, e + ' ' + who.length))));
@@ -291,7 +292,9 @@ const actions = m => {
 };
 
 // ---- pièces jointes ------------------------------------------------------------------
-const attachMenu = () => { const d = dialog('Joindre', h('.menu', null, [['image', 'Photo', () => { ui.pick.accept = 'image/*'; ui.pick.click(); }], ['file', 'Fichier', () => { ui.pick.accept = ''; ui.pick.click(); }], ['code', 'Extrait de code', codeForm]].map(([i, t, f]) => h('button', { type: 'button', onclick: () => { d.close(); f(); } }, icon(i), t)))); };
+const attachMenu = () => { const d = dialog('Joindre', h('.menu', null, [['image', 'Photo', () => { ui.pick.accept = 'image/*'; ui.pick.click(); }], ['file', 'Fichier', () => { ui.pick.accept = ''; ui.pick.click(); }], ['poll', 'Sondage', () => { const c = S.open; withPolls(p => p.form(c)); }], ['code', 'Extrait de code', codeForm]].map(([i, t, f]) => h('button', { type: 'button', onclick: () => { d.close(); f(); } }, icon(i), t)))); };
+let polls = null; const withPolls = (f, quiet) => (polls ? Promise.resolve() : import('./poll.js').then(m => { polls ??= m.makePoll({ S, run, user, face: avu, enqueue, latest: (c, i) => list(c).get(i) }); })).then(() => f(polls), () => quiet || toast('Pas de connexion. Réessaie au retour du réseau.'));
+const pollCard = m => { if (polls) return polls.card(m); withPolls(() => draw(), true); return [h('p', null, m.text), btn('Afficher le sondage', () => withPolls(() => draw()), 'q', 'poll')]; };
 const codeForm = () => { const lang = h('input', { type: 'text', maxLength: 24, placeholder: 'js, python, cpp…' }), t = h('textarea', { rows: 9, maxLength: 8000, spellcheck: 'false' }); t.style.fontFamily = 'ui-monospace,Consolas,monospace'; const conv = S.open, d = dialog('Extrait de code', h('label.f', null, 'Langage (facultatif)', lang), h('label.f', null, 'Code', t), btn('Envoyer', () => { if (!t.value.trim()) return t.focus(); enqueue({ conv, kind: 'code', text: t.value, meta: lang.value ? { lang: lang.value } : undefined }); d.close(); }, '', 'send')); t.focus(); };
 const shrink = async (file, max, q) => { const b = await createImageBitmap(file), k = Math.min(1, max / Math.max(b.width, b.height)), c = h('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); const make = t => new Promise(r => c.toBlob(r, t, q)); let out = await make('image/webp'); if (!out || out.type !== 'image/webp') out = await make('image/jpeg'); return { blob: out, w: c.width, h: c.height, full: { w: b.width, h: b.height } }; };
 const attach = async files => {

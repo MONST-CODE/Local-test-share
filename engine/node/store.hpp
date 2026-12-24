@@ -34,6 +34,8 @@ inline constexpr std::size_t kMaxMembers = 256;
 inline constexpr std::uint64_t kMaxFileBytes = std::uint64_t{4} << 30; // 4 Gio par pièce jointe.
 
 inline constexpr std::size_t kMaxAboutBytes = 400;
+inline constexpr std::size_t kMaxPollText = 800;       // question ou choix, en octets.
+inline constexpr std::size_t kMaxPollOptions = 10;
 inline constexpr std::size_t kMaxStatusBytes = 1500;
 inline constexpr std::size_t kMaxStatuses = 30;       // par personne, en même temps.
 inline constexpr std::uint64_t kMaxStatusPhoto = std::uint64_t{4} << 20;
@@ -75,7 +77,7 @@ struct Message {
     ConversationId conversation = 0;
     UserId sender = 0;       // 0 = information du système.
     std::string client_id;   // choisi par l'appareil : un renvoi ne crée pas de doublon.
-    std::string kind;        // text, code, file, share, feedback, call, info
+    std::string kind;        // text, code, file, poll, share, feedback, call, info
     std::string text;
     MessageId reply = 0;
     std::uint64_t file = 0;
@@ -83,6 +85,7 @@ struct Message {
     std::int64_t at = 0, edited = 0;
     bool deleted = false;
     std::map<std::string, std::set<UserId>> reactions;
+    std::map<UserId, std::uint32_t> votes; // sondage : un bit par choix coché.
     std::uint64_t rev = 0;
 };
 
@@ -161,6 +164,8 @@ public:
     Result<void> edit(UserId actor, MessageId id, std::string_view text);
     Result<void> erase(UserId actor, MessageId id);
     Result<void> react(UserId actor, MessageId id, std::string_view emoji, bool on);
+    Result<void> vote(UserId actor, MessageId id, std::int64_t option, bool on);
+    Result<void> close_poll(UserId actor, MessageId id);
     Result<void> mark_read(UserId user, ConversationId conversation, MessageId upto);
     const Message* message(MessageId id) const;
     // Au démarrage : messages d'un type dont les métadonnées portent « on ».

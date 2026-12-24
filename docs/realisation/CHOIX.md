@@ -65,6 +65,18 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 
 **Chaque statut défile seul, avec un bouton pause**, et s'arrête pendant qu'on écrit une réponse.
 
+## Sondages
+
+**Un sondage est un message.** Il part donc hors connexion comme les autres, se cite, se cherche et se supprime de la même façon.
+
+**Les votes sont nommés, et le formulaire le dit avant l'envoi.** Un vote anonyme serait trompeur : la personne qui héberge pourrait toujours lire le journal.
+
+**La question et les choix ne se modifient plus.** Changer un choix après un vote ferait dire aux gens autre chose que ce qu'ils ont voté.
+
+**L'auteur ou un administrateur peut clore, et c'est définitif.**
+
+**Chaque vote est écrit sur le disque avant d'être confirmé**, contrairement à une réaction : un résultat compte davantage.
+
 ## Réseau qui change
 
 **L'adresse en service est gardée tant qu'elle existe.** Brancher un câble ou activer un VPN ne casse donc pas les liens déjà donnés.

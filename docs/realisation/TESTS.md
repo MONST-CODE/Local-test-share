@@ -66,6 +66,13 @@ La fin après 24 heures est vérifiée avec une horloge simulée. Le geste du do
 
 **Échec intermittent de l'ancien poste :** au passage précédent, l'effacement du profil temporaire du navigateur a été signalé incomplet une fois. Le délai est passé de 4 à 15 secondes et la cause est maintenant affichée. L'échec n'a pas été reproduit : un seul passage réussi ne prouve pas qu'il est réglé.
 
+## Sondages (24 décembre 2026)
+
+| Suite | Ce qu'elle vérifie | Résultat |
+|---|---|---|
+| `node_store_tests` | Choix refusés, vote unique ou multiple, renvoi, droits, clôture, redémarrage | 195 contrôles en tout, 0 échec |
+| `poll_test.mjs` | Trois comptes, dont un hors du groupe qui tente de voter et de clore ; création, votes en direct, noms des votants, 320 à 1280 pixels | 44 contrôles, 0 échec |
+
 ## Défauts trouvés en testant, puis corrigés
 
 | Défaut | Conséquence | Correction |
