@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deux bulles qui se répondent : la marque, sans texte. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:pathData="M34,36h28a8,8 0,0 1,8 8v14a8,8 0,0 1,-8 8H46l-10,8v-8h-2a8,8 0,0 1,-8 -8V44a8,8 0,0 1,8 -8z" />
+    <path android:fillColor="#F6DFD0" android:pathData="M74,48h2a8,8 0,0 1,8 8v12a8,8 0,0 1,-8 8h-2v7l-9,-7H56a8,8 0,0 1,-6 -3h12a12,12 0,0 0,12 -12z" />
+</vector>

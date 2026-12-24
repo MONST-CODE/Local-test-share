@@ -1,0 +1,21 @@
+# DEVSKY — application iPhone. Sur un Mac : `brew install xcodegen && xcodegen`,
+# puis ouvrir DEVSKY.xcodeproj dans Xcode (voir mobile/README.md).
+name: DEVSKY
+options:
+  bundleIdPrefix: cm.devsky
+  deploymentTarget: { iOS: "16.0" }   # DataScannerViewController (code QR) : iOS 16.
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.3.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  DEVSKY:
+    type: application
+    platform: iOS
+    sources: [DEVSKY]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: cm.devsky.app
+        INFOPLIST_FILE: DEVSKY/Info.plist
+        TARGETED_DEVICE_FAMILY: "1,2"
