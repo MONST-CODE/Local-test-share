@@ -62,6 +62,10 @@ Les sept suites externes passent ensemble. La nouvelle passe aussi 8 fois de sui
 
 La fin après 24 heures est vérifiée avec une horloge simulée. Le geste du doigt n'a pas été essayé sur un vrai téléphone.
 
+**GitHub, commit `079d241` :** Windows et Linux réussis ([exécution](https://github.com/MONST-CODE/Local-test-share/actions/runs/51604202599)), 8 suites externes sur 8 sous Windows et 7 sur 7 sous Linux. L'analyse mémoire et libFuzzer restent non exécutés sous Windows.
+
+**Échec intermittent de l'ancien poste :** au passage précédent, l'effacement du profil temporaire du navigateur a été signalé incomplet une fois. Le délai est passé de 4 à 15 secondes et la cause est maintenant affichée. L'échec n'a pas été reproduit : un seul passage réussi ne prouve pas qu'il est réglé.
+
 ## Défauts trouvés en testant, puis corrigés
 
 | Défaut | Conséquence | Correction |
