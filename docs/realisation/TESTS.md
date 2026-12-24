@@ -75,6 +75,8 @@ La fin après 24 heures est vérifiée avec une horloge simulée. Le geste du do
 
 ## Défauts trouvés en testant, puis corrigés
 
+- **Application rangée près de l'horloge, PC à 100 % :** le moteur web retirait sa priorité à la page cachée, qui ne répondait plus. Une alerte pouvait donc tarder. Mesuré le 24 décembre pendant la compilation d'un autre projet : 1 démarrage caché réussi sur 3 avant, 3 sur 3 après, en 5 secondes environ. La suite `window_test` complète est ensuite passée 5 fois sur 5, processeur toujours à 100 %. Fenêtre visible, l'application démarrait déjà, en 11 à 13 secondes.
+
 | Défaut | Conséquence | Correction |
 |---|---|---|
 | Un envoi mort bloquait le suivant pendant 60 s | Sur un réseau instable, une photo pouvait ne jamais partir | Le nouvel envoi prend la place de l'ancien et reprend au bon endroit |
