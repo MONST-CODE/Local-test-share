@@ -289,3 +289,29 @@ summary::before{content:"";width:8px;height:8px;border-right:2px solid;border-bo
 .row .p svg{width:18px;height:18px}
 .looks button{min-width:0}.demo{background:var(--mine);justify-self:start}.set .chips{padding:0 0 6px}.form .lead{margin-bottom:10px}
 @media (max-width:480px){.looks{grid-template-columns:1fr;gap:8px}.looks button{grid-template-columns:64px minmax(0,1fr);overflow-wrap:anywhere;align-items:center;justify-items:start;gap:14px;padding:8px}}
+
+/* Statuts */
+.stories{display:flex;gap:4px;padding:0 12px 10px;overflow-x:auto;scrollbar-width:none;flex:none}
+.stories button{width:76px;flex:none;display:grid;justify-items:center;gap:4px;padding:6px 2px 4px;border-radius:12px;font-size:.8rem}
+.stories .ell{max-width:100%;font-weight:400}
+.ringed{position:relative;border-radius:50%;padding:3px;border:2.5px solid transparent}
+.ringed.new{border-color:var(--brand)}.ringed.new+.ell{font-weight:600}.ringed.old{border-color:color-mix(in srgb,var(--ink) 30%,var(--panel))}
+.add{position:absolute;right:0;bottom:0;width:20px;height:20px;border-radius:50%;background:var(--brand);color:var(--on);display:grid;place-items:center;outline:2px solid var(--panel)}
+.add svg{width:14px;height:14px;stroke-width:3}.av.more{background:var(--field);color:var(--ink)}
+.st{width:100vw!important;height:100dvh;max-width:none!important;max-height:none;border-radius:0!important;background:#120c0a;color:#faf0e6;overflow:hidden;padding:0!important}
+.st[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto;justify-items:center;gap:10px}
+.st-top,.st-foot{width:min(560px,100%);padding:12px 14px 0}.st-foot{padding:0 14px calc(14px + var(--safe))}
+.st-bars{display:flex;gap:4px}.st-bars i{flex:1;height:3px;border-radius:2px;background:rgb(250 240 230/.3);overflow:hidden}.st-bars b{display:block;height:100%;background:#faf0e6}
+.st-line,.st-who{display:flex;align-items:center;gap:10px;min-width:0}.st-who{flex:1}.st-who div:last-child{min-width:0}.st-who b{display:block}.st-who small{color:#c9b8ad}.st-line{padding-top:8px}
+.st-mid{display:grid;grid-template-columns:auto minmax(0,560px) auto;gap:12px;align-items:center;width:100%;justify-content:center;min-height:0}
+.st-stage{height:100%;min-height:0;border-radius:18px;overflow:hidden;position:relative;display:grid;place-items:center;user-select:none;touch-action:manipulation;color:#fff}
+.st-stage>p{padding:24px;font-size:1.7rem;line-height:1.35;text-align:center;overflow-wrap:anywhere;white-space:pre-wrap;max-height:100%;overflow:auto}.st-stage>p.long{font-size:1.15rem}
+.st-stage img{max-width:100%;max-height:100%;position:absolute;inset:0;margin:auto;pointer-events:none}
+.st-stage>.st-cap{position:absolute;inset:auto 0 0;font-size:1.05rem;padding:14px 18px;background:rgb(18 12 10/.78);max-height:40%}
+.st-reply{display:flex;gap:8px}.st-reply input{background:#2c211c;color:#faf0e6}.st-reply input::placeholder{color:#c9b8ad}.st-reply .go{background:#d08a5b;color:#1c1210}
+.st-mine{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}.st .ib:focus-visible,.st input:focus-visible{outline-color:#d08a5b}
+.st-pad{border-radius:16px;padding:14px;display:grid;gap:10px;color:#fff}.st-pad textarea{background:none;text-align:center;font-size:1.3rem;resize:none;outline-color:#fff}.st-pad textarea::placeholder{color:#fff;opacity:.85}
+.st-pad.ph{background:var(--field);color:var(--ink)}.st-pad.ph textarea{font-size:1rem;text-align:left}.st-pad.ph textarea::placeholder{color:var(--soft);opacity:1}.st-pad img{max-width:100%;max-height:300px;margin:auto;border-radius:10px;display:block}
+.st-dots{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}.st-dots button{width:44px;height:44px;border-radius:50%;border:8px solid var(--panel);box-shadow:none}.st-dots [aria-checked=true]{border-width:5px;outline:2.5px solid var(--ink);outline-offset:-3px}
+@media (hover:hover){.stories button:hover{background:var(--hover)}.st .ib:hover{background:#3a2b24}.st-reply .go:hover{background:#e09d6e}}
+@media (max-width:760px){.st-side{display:none}.st-mid{grid-template-columns:minmax(0,1fr)}.st-stage{border-radius:0}}

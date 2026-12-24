@@ -53,6 +53,15 @@ L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre e
 
 Les sept suites externes passent ensemble. La nouvelle passe aussi 8 fois de suite dans la version qui s'arrête au premier comportement indéfini du C++. L'adresse du réseau est simulée par un fichier : **un vrai changement de Wi-Fi n'a pas été essayé**, ni une vraie clé USB retirée pendant la copie.
 
+## Statuts (24 décembre 2026)
+
+| Suite | Ce qu'elle vérifie | Résultat |
+|---|---|---|
+| `node_store_tests` | Public, blocage, présence cachée, photo, limite de 30, redémarrage, fin après 24 h | 181 contrôles, 0 échec |
+| `status_test.mjs` | Deux invités, dont une exclue qui essaie de lire ; publication, lecture, réponse, suppression, 320 à 1280 pixels | 44 contrôles, 0 échec |
+
+La fin après 24 heures est vérifiée avec une horloge simulée. Le geste du doigt n'a pas été essayé sur un vrai téléphone.
+
 ## Défauts trouvés en testant, puis corrigés
 
 | Défaut | Conséquence | Correction |

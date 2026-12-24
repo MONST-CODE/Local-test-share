@@ -17,6 +17,8 @@
 - **Les messages ne sont pas chiffrés sur le disque.** Une personne qui a accès à la session Windows peut les lire. La sauvegarde non plus : une clé USB perdue peut être lue par celui qui la trouve.
 - **La sauvegarde automatique n'a lieu que si l'application est ouverte et le disque branché.** Elle prévient en cas d'échec, mais pas si le disque reste débranché : la date de la dernière copie est dans Données et stockage.
 - **Un message supprimé disparaît de l'application, mais son texte reste dans le journal** et donc dans les sauvegardes. Un fichier supprimé, lui, est effacé des deux.
+- **Un statut fini ou supprimé disparaît de l'application et sa photo est effacée, mais son texte reste dans le journal**, comme pour un message supprimé.
+- **Rien n'empêche une capture d'écran d'un statut**, et l'auteur n'en est pas prévenu.
 - **Si l'ordinateur hôte est éteint, la messagerie est arrêtée.**
 - **Un testeur reçoit le code des pages**, comme sur n'importe quel site. En mode développement (`npm run dev`), ces pages peuvent contenir le code source lisible de l'interface. Partager la version de production l'évite. Les fichiers du projet, le serveur et la base ne sont pas transmis.
 - **Pas de notification sur téléphone quand la page est fermée.** Il faut pour cela un service en ligne et une application mobile. Sur l'ordinateur hôte, l'application rangée près de l'horloge prévient.
@@ -32,7 +34,7 @@
 
 ## Pas encore fait
 
-- Statuts, application Android et iPhone, prise de contrôle à distance, messages éphémères.
+- Statuts en vidéo, application Android et iPhone, prise de contrôle à distance, messages éphémères.
 - Compression des fichiers texte pendant l'envoi.
 - Relier l'ancien poste SDL3/ImGui au nouveau nœud.
 - Avant le mode en ligne : chiffrement de bout en bout, comptes récupérables sans l'aide de l'hôte, protection contre les abus, essai de charge, revue de sécurité par une personne extérieure.

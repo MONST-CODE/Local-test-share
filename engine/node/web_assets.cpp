@@ -22,6 +22,7 @@ LDV_EMBED(kit, "web/kit.js")
 LDV_EMBED(netjs, "web/net.js")
 LDV_EMBED(theme, "web/theme.js")
 LDV_EMBED(settings, "web/settings.js")
+LDV_EMBED(status, "web/status.js")
 LDV_EMBED(call, "web/call.js")
 LDV_EMBED(icon, "web/icon.svg")
 LDV_EMBED(manifest, "web/app.webmanifest")
@@ -40,6 +41,7 @@ std::span<const WebAsset> web_assets() {
         {"/call.js", "text/javascript; charset=utf-8", span_of(ldv_call, ldv_call_end)},
         {"/theme.js", "text/javascript; charset=utf-8", span_of(ldv_theme, ldv_theme_end)},
         {"/settings.js", "text/javascript; charset=utf-8", span_of(ldv_settings, ldv_settings_end)},
+        {"/status.js", "text/javascript; charset=utf-8", span_of(ldv_status, ldv_status_end)},
         {"/icon.svg", "image/svg+xml", span_of(ldv_icon, ldv_icon_end)},
         {"/app.webmanifest", "application/manifest+json", span_of(ldv_manifest, ldv_manifest_end)},
     };

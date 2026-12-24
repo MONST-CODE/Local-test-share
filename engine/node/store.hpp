@@ -34,6 +34,10 @@ inline constexpr std::size_t kMaxMembers = 256;
 inline constexpr std::uint64_t kMaxFileBytes = std::uint64_t{4} << 30; // 4 Gio par pièce jointe.
 
 inline constexpr std::size_t kMaxAboutBytes = 400;
+inline constexpr std::size_t kMaxStatusBytes = 1500;
+inline constexpr std::size_t kMaxStatuses = 30;       // par personne, en même temps.
+inline constexpr std::uint64_t kMaxStatusPhoto = std::uint64_t{4} << 20;
+inline constexpr std::int64_t kStatusMs = 24LL * 3600 * 1000;
 inline constexpr std::size_t kMaxPhotoBytes = 40000; // une photo de profil arrive dans un seul message.
 
 struct Device {              // un appareil connecté au compte.
@@ -89,6 +93,21 @@ struct Attachment {
     UserId owner = 0;
     ConversationId conversation = 0;
     bool complete = false;
+};
+
+// Un statut : un texte ou une photo, visible 24 heures. Son public est fixé à l'envoi.
+struct Status {
+    struct View { std::int64_t at = 0; std::uint64_t rev = 0; bool quiet = false; };
+    std::uint64_t id = 0;
+    UserId user = 0;
+    std::string client_id, text;
+    int color = 0;
+    std::uint64_t file = 0;
+    std::int64_t at = 0;
+    std::set<UserId> except;       // personnes à qui l'auteur ne le montre pas.
+    std::map<UserId, View> views;
+    bool deleted = false;
+    std::uint64_t rev = 0;
 };
 
 class Store {
@@ -148,6 +167,14 @@ public:
     std::vector<MessageId> live(std::string_view kind) const;
     bool can_see(UserId user, const Message& message) const;
 
+    // --- statuts ---
+    struct StatusDraft { std::string client_id, text; int color = 0; std::uint64_t file = 0; std::vector<UserId> except; };
+    Result<std::uint64_t> post_status(UserId user, StatusDraft draft);
+    Result<void> erase_status(UserId user, std::uint64_t id);
+    Result<void> view_status(UserId user, std::uint64_t id);
+    Json statuses(UserId viewer, std::uint64_t since = 0) const; // ce qui est visible et a changé.
+    std::size_t expire();                                         // oublie les statuts finis et leurs photos.
+
     // --- pièces jointes ---
     Result<std::uint64_t> declare_file(UserId owner, ConversationId conversation, std::string_view name, std::string_view mime, std::uint64_t size);
     Result<void> complete_file(UserId owner, std::uint64_t id);
@@ -186,6 +213,7 @@ private:
     bool apply(const Json& event);
     std::uint64_t replay(const std::filesystem::path& journal); // rend la longueur utile.
     std::set<std::uint64_t> used_files() const;
+    bool can_see_status(UserId viewer, const Status& status) const;
     Result<void> check_post(UserId sender, const Draft& draft) const;
     std::function<std::int64_t()> clock_;
     std::filesystem::path folder_;
@@ -202,6 +230,7 @@ private:
     std::map<std::uint64_t, MessageId> by_rev_; // dernier changement -> message : une reprise ne relit pas tout.
     std::map<std::pair<UserId, std::string>, MessageId> client_ids_;
     std::map<std::uint64_t, Attachment> files_;
+    std::map<std::uint64_t, Status> statuses_;
 };
 
 } // namespace plpt::node

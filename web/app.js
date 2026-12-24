@@ -5,7 +5,7 @@ import { Call } from './call.js';
 
 const $app = document.getElementById('app');
 const S = { me: 0, owner: false, users: new Map(), convs: new Map(), msgs: new Map(), blocked: new Set(), online: new Set(), typing: new Map(), calls: new Map(), shares: [],
-  tab: 'chat', open: 0, page: '', filter: 'all', find: '', reply: null, edit: null, drafts: new Map(), queue: JSON.parse(localStorage.getItem('ldv.queue') || '[]'), ups: [], full: new Set(), shown: new Set() };
+  tab: 'chat', open: 0, page: '', filter: 'all', find: '', reply: null, edit: null, drafts: new Map(), queue: JSON.parse(localStorage.getItem('ldv.queue') || '[]'), status: new Map(), ups: [], full: new Set(), shown: new Set() };
 const link = new Link(); let call = null, ui = null;
 const me = () => S.users.get(S.me);
 const user = id => S.users.get(id) || { id, name: 'Quelqu’un', color: 7 };
@@ -53,16 +53,28 @@ addEventListener('hashchange', () => { if (location.hash.length > 3) { if (token
 
 // ---- événements du nœud --------------------------------------------------------
 const absorb = d => {
-  if (d.fresh) { S.msgs.clear(); S.full.clear(); S.shown.clear(); }
+  if (d.fresh) { S.status.clear(); S.msgs.clear(); S.full.clear(); S.shown.clear(); }
   for (const u of d.users) S.users.set(u.id, u);
   S.blocked = new Set(d.blocked); S.hidden = !!d.hidden;
   for (const c of d.convs) S.convs.set(c.id, c);
+  if (d.status) told(d.status);
   const ids = new Set(d.ids); for (const id of S.convs.keys()) if (!ids.has(id)) { S.convs.delete(id); S.msgs.delete(id); if (S.open === id) S.open = 0; }
   for (const m of d.msgs) {
     const l = list(m.conv), fresh = !l.has(m.id); l.set(m.id, m); if (m.del) S.shown.delete(m.id);
     if (m.from === S.me && m.cid) { const n = S.queue.length; S.queue = S.queue.filter(q => q.cid !== m.cid); if (S.queue.length !== n) saveQueue(); }
     if (fresh && !d.fresh && m.from !== S.me) { S.typing.get(m.conv)?.delete(m.from); notify(m); }
   }
+};
+// Statuts : `left` est compté par le nœud, l'horloge du téléphone peut être fausse.
+const told = l => { for (const s of l) if (s.del) S.status.delete(s.id); else S.status.set(s.id, { ...s, text: s.text || '', until: Date.now() + s.left }); S.look?.(); };
+const statusOf = id => [...S.status.values()].filter(s => s.user === id && s.until > Date.now()).sort((a, b) => a.id - b.id);
+let story = null; const stories = (f, ...a) => (story ? Promise.resolve() : import('./status.js').then(m => { story = m.makeStatus({ S, link, run, user, people, face: avu, shrink, enqueue, redraw: () => draw(), of: statusOf }); })).then(() => story[f](...a), () => toast('Pas de connexion. Réessaie au retour du réseau.'));
+const drawStatus = () => {
+  const by = [...new Set([...S.status.values()].map(s => s.user))].filter(i => i !== S.me && !user(i).gone && statusOf(i).length).map(i => [i, statusOf(i)]), fresh = l => l.some(s => !s.seen); by.sort((a, b) => fresh(b[1]) - fresh(a[1]) || b[1].at(-1).id - a[1].at(-1).id);
+  const mine = statusOf(S.me), u = me(), key = JSON.stringify([u, mine.length, by.map(([i, l]) => [user(i), l.length, fresh(l)])]) + (u.photo ? !!face(u.photo, () => draw()) : '') + by.map(([i]) => user(i).photo ? !!face(user(i).photo, () => draw()) : ''); if (ui.stKey === key) return; ui.stKey = key;
+  const one = (i, label, name, cls, f, extra) => h('button', { type: 'button', 'aria-label': label, onclick: f }, h('span', { class: 'ringed ' + cls }, avu(user(i)), extra), h('span.ell', null, name)), order = by.map(x => x[0]), x = ui.status.scrollLeft;
+  ui.status.replaceChildren(one(S.me, mine.length ? 'Voir mon statut' : 'Publier un statut', 'Mon statut', mine.length ? 'old' : '', () => mine.length ? stories('view', [S.me], S.me) : stories('make'), !mine.length && h('i.add', null, icon('plus'))), ...(mine.length ? [h('button', { type: 'button', 'aria-label': 'Publier un autre statut', onclick: () => stories('make') }, h('span.ringed', null, h('span.av.more', null, icon('plus'))), h('span.ell', null, 'Ajouter'))] : []),
+    ...by.map(([i, l]) => one(i, `Statut de ${user(i).name}, ${fresh(l) ? 'nouveau' : 'déjà vu'}`, user(i).name, fresh(l) ? 'new' : 'old', () => stories('view', order, i)))); ui.status.scrollLeft = x;
 };
 const notify = m => {
   const c = S.convs.get(m.conv), away = document.hidden || !document.hasFocus(); if (!c || c.muted || m.kind === 'call' || m.kind === 'info' || m.del) return;
@@ -85,6 +97,7 @@ link.addEventListener('event', ({ detail: e }) => {
   if (e.t === 'hello') { S.me = e.me; S.owner = e.owner; S.peer = e.peer; S.print = e.print; S.version = e.version; S.shares = e.shares || []; absorb(e.d); S.calls.clear(); e.calls.forEach(c => S.calls.set(c.conv, c)); if (call && !e.calls.some(c => c.peers.some(p => p.peer === e.peer))) call.end(true); if (!ui) build(); draw(); flush(); if (e.note && !S.noted) { S.noted = true; toast(e.note); } return; }
   if (e.t === 'net') { toast(!e.lan ? 'Réseau perdu. L’application marche sur cet ordinateur en attendant.' : e.moved ? 'Nouveau réseau : l’adresse a changé. Donne un nouveau lien à tes proches depuis leur conversation.' : 'Réseau retrouvé.'); S.tick?.(); return; }
   if (e.t === 'saved') { if (e.asked) toast(e.ok ? 'Sauvegarde terminée et vérifiée' : 'La sauvegarde a échoué'); S.tick?.(); return; }
+  if (e.t === 'statuses') { S.status.clear(); told(e.list); draw(); return; }
   if (e.t === 'sync') { absorb(e.d); draw(); return; }
   if (e.t === 'down') { S.online.clear(); draw(); return; }
   if (e.t === 'bye') { link.close(); setToken(null); S.queue = []; saveQueue(); call?.end(true); ui = null; if (S.once) { const o = S.once; S.once = null; return claim(o); } manual(e.why === 'removed' ? 'Ton compte a été retiré de ce groupe.' : 'Ta session a expiré sur cet appareil. Demande une nouvelle invitation.'); return; }
@@ -118,12 +131,12 @@ const enqueue = m => { S.queue.push({ cid: uid(), at: Date.now(), ...m }); saveQ
 
 // ---- structure ------------------------------------------------------------------
 const build = () => {
-  ui = { list: h('.scroll.list'), filters: h('.chips', { role: 'group', 'aria-label': 'Filtrer' }), net: h('.net', { role: 'status', hidden: true }, icon('net'), 'Pas de connexion. Tes messages partiront au retour.'), main: h('main.main') };
+  ui = { list: h('.scroll.list'), status: h('.stories', { role: 'group', 'aria-label': 'Statuts' }), filters: h('.chips', { role: 'group', 'aria-label': 'Filtrer' }), net: h('.net', { role: 'status', hidden: true }, icon('net'), 'Pas de connexion. Tes messages partiront au retour.'), main: h('main.main') };
   ui.seg = [['chat', 'Messages'], ['code', 'Code']].map(([k, t]) => h('button', { type: 'button', role: 'tab', onclick: () => tab(k) }, icon(k), t, h('span.pill', { hidden: true })));
   ui.find = h('input', { type: 'search', placeholder: 'Rechercher', 'aria-label': 'Rechercher une conversation ou un message', oninput: () => { S.find = ui.find.value; find(); } });
   ui.self = h('button.self', { type: 'button', 'aria-label': 'Paramètres et profil', onclick: () => tab('set') });
   ui.finder = h('.find', null, icon('find'), ui.find);
-  ui.shell = h('.shell', null, h('nav.side', { 'aria-label': 'Navigation' }, h('.top', null, h('.brand', null, logo(), 'LDEVLINK237'), ib('plus', 'Nouvelle conversation', compose)), h('.seg', { role: 'tablist' }, ui.seg), ui.net, ui.finder, ui.filters, ui.list, ui.self), ui.main);
+  ui.shell = h('.shell', null, h('nav.side', { 'aria-label': 'Navigation' }, h('.top', null, h('.brand', null, logo(), 'LDEVLINK237'), ib('plus', 'Nouvelle conversation', compose)), h('.seg', { role: 'tablist' }, ui.seg), ui.net, ui.finder, ui.status, ui.filters, ui.list, ui.self), ui.main);
   $app.replaceChildren(ui.shell); if (matchMedia('(min-width:761px)').matches && !S.open) S.open = recent()[0]?.id || 0; ui.key = null;
 };
 addEventListener('keydown', e => { if (!ui) return; if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); tab('chat'); ui.shell.classList.remove('open'); ui.find.focus(); } if (e.key === 'Escape' && !document.querySelector('dialog[open]')) { if (S.reply || S.edit) { cancelCtx(); } else if (ui.shell.classList.contains('open')) closePane(); } });
@@ -152,7 +165,7 @@ const row = (c, m) => {
 const drawSide = () => {
   if (!ui) return; const code = S.tab === 'code', set = S.tab === 'set', wants = S.shares.reduce((n, s) => n + s.wanted.filter(w => !w.data).length, 0);
   ui.seg.forEach((b, i) => { b.setAttribute('aria-selected', !set && (i === 1) === code); const n = i ? wants : unread(), p = b.lastChild; p.hidden = !n || (!set && (i === 1) === code); p.textContent = n > 99 ? '99+' : n; });
-  ui.finder.hidden = ui.filters.hidden = code || set; const u = me(); ui.self.hidden = set; ui.self.replaceChildren(avu(u, 's', link.up && !S.hidden), h('.b', null, h('b.ell', null, u.name), h('small', null, 'Paramètres')), icon('gear'));
+  ui.finder.hidden = ui.filters.hidden = code || set; ui.status.hidden = code || set || !!S.find.trim(); if (!ui.status.hidden) drawStatus(); const u = me(); ui.self.hidden = set; ui.self.replaceChildren(avu(u, 's', link.up && !S.hidden), h('.b', null, h('b.ell', null, u.name), h('small', null, 'Paramètres')), icon('gear'));
   const at = ui.list.scrollTop;
   if (set) ui.list.replaceChildren(h('button.row.idc', { type: 'button', 'aria-label': 'Modifier mon profil', onclick: () => section('me') }, avu(u, 'l'), h('b', null, u.name), h('small', null, u.about || 'Ajoute une photo et une présentation')), ...SECTIONS.slice(1).map(([k, ic, t, s]) => h('button.row', { type: 'button', 'aria-current': S.sect === k ? 'true' : null, onclick: () => section(k) }, h('.fi', null, icon(ic)), h('.b', null, h('.n', null, h('b', null, t)), h('.p', null, h('span', null, s))))));
   else if (code) ui.list.replaceChildren(...PAGES.map(([k, ic, t, s]) => h('button.row', { type: 'button', 'aria-current': S.page === k ? 'true' : null, onclick: () => page(k) }, h('.fi', null, icon(ic)), h('.b', null, h('.n', null, h('b', null, t)), h('.p', null, h('span', null, s()))))));
@@ -265,6 +278,7 @@ const bubble = (c, m, first, seen, names) => {
   const b = h('.bub', { onclick: e => { if (matchMedia('(hover:none)').matches && !e.target.closest('a,button,pre')) actions(m); }, oncontextmenu: e => { if (e.target.closest('a') || String(getSelection())) return; e.preventDefault(); actions(m); }, ondblclick: () => !m.del && replyTo(m) },
     c.group && !mine && first && h('span.who', { class: 'n' + u.color }, u.name),
     m.reply && !m.del && h('button.quote', { type: 'button', onclick: () => jump(m.reply) }, h('b', null, q ? user(q.from).name : 'Message'), h('span', null, q ? gist(q) : 'Voir le message cité')),
+    m.meta?.status && !m.del && h('.quote', null, h('b', null, mine ? 'Réponse à son statut' : 'Réponse à ton statut'), h('span', null, m.meta.status)),
     m.del ? h('p.gone', null, 'Message supprimé') : m.kind === 'file' ? [media(m), m.text && h('p', null, rich(m.text, names))] : m.kind === 'code' ? codeBox(m) : m.kind === 'share' ? shareCard(m) : m.kind === 'feedback' ? [h('span.tag', null, icon('flag'), 'Retour' + (m.meta?.app ? ' sur ' + m.meta.app : '')), h('p', null, m.text), m.meta?.page && h('small.gone', null, m.meta.page + (m.meta.screen ? ', écran ' + m.meta.screen : ''))] : h('p', null, rich(m.text, names)),
     h('.meta', null, m.edited && 'modifié', hour(m.at), mine && !m.del && [icon(seen ? 'read' : 'check'), h('span.sr', null, seen ? 'lu' : 'envoyé')], !m.del && h('button', { type: 'button', class: 'act', 'aria-label': 'Actions sur ce message', onclick: () => actions(m) }, icon('more'))));
   return h('.m', { class: (mine ? 'me' : '') + (first ? ' first' : '') }, !mine && (first ? avu(u, 's') : h('span')), b,

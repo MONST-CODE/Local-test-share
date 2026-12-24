@@ -247,6 +247,7 @@ void Node::save_loop() {
     while (!stopping_) {
         wake_.wait_for(lock, 1min, [&] { return stopping_.load() || saving_.wanted; });
         if (stopping_) return;
+        (void)store_.expire(); // au plus une minute après leur fin, et jamais dans une sauvegarde.
         const bool asked = saving_.wanted;
         if (saving_.place.empty() || (!asked && wall_ms() - saving_.at < 24LL * 3600 * 1000)) { saving_.wanted = false; continue; }
         const fs::path place = saving_.place;
@@ -728,6 +729,16 @@ Json Node::handle(Client& client, const Json& r) {
         return Json::map({{"ok", true}, {"msg", id.value()}});
     }
     if (op == "read") return outcome(store_.mark_read(me, conv, r["upto"].id()));
+    if (op == "status.post") {
+        Store::StatusDraft d;
+        d.client_id = r["cid"].text(); d.text = r["text"].text(); d.color = static_cast<int>(std::clamp<std::int64_t>(r["color"].integer(), 0, 7)); d.file = r["file"].id();
+        for (const auto& who : r["except"].items()) d.except.push_back(who.id());
+        auto id = store_.post_status(me, std::move(d));
+        if (!id) return error_json(id.error());
+        return Json::map({{"ok", true}, {"status", id.value()}});
+    }
+    if (op == "status.delete") return outcome(store_.erase_status(me, r["status"].id()));
+    if (op == "status.view") return outcome(store_.view_status(me, r["status"].id()));
     if (op == "typing") {
         const Conversation* c = store_.conversation(conv);
         if (c == nullptr || c->members.count(me) == 0) return error_json("Conversation introuvable.");
@@ -779,7 +790,13 @@ Json Node::handle(Client& client, const Json& r) {
     }
     if (op == "files") return Json::map({{"ok", true}, {"msgs", store_.files(me, r["kind"].text(), r["mine"].truthy(), r["before"].id(), 40)}});
     if (op == "storage") return Json::map({{"ok", true}, {"use", store_.usage(me)}});
-    if (op == "block") return outcome(store_.set_blocked(me, r["user"].id(), r["on"].truthy()));
+    if (op == "block") {
+        const UserId who = r["user"].id();
+        auto done = store_.set_blocked(me, who, r["on"].truthy());
+        // Les statuts de chacun disparaissent aussitôt chez l'autre, ou reviennent.
+        if (done) for (const UserId id : {me, who}) push_user(id, Json::map({{"t", "statuses"}, {"list", store_.statuses(id)}}));
+        return outcome(done);
+    }
     if (op == "file") {
         auto id = store_.declare_file(me, conv, r["name"].text(), r["mime"].text(), static_cast<std::uint64_t>(std::max<std::int64_t>(0, r["size"].integer())));
         if (!id) return error_json(id.error());

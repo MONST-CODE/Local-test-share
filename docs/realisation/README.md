@@ -26,7 +26,12 @@ Une application Windows, `ldevlink237-app`. On l'ouvre sur un ordinateur ; les a
 - conversations à deux et groupes, réponses, réactions, modification, suppression, recherche ;
 - photos, messages vocaux, fichiers ;
 - appels audio et vidéo ;
+- **statuts de 24 heures** : texte ou photo, choix de qui les voit, liste des vues, réponse en message privé ;
 - fonctionnement hors réseau : un message écrit sans connexion part seul au retour.
+
+| Les statuts au-dessus des conversations | Un statut ouvert sur téléphone |
+|---|---|
+| ![Bande des statuts](captures/31-statuts-liste.png) | ![Statut photo](captures/36-statut-telephone.png) |
 
 **Paramètres**, en cliquant sur son profil :
 

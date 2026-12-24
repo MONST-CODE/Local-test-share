@@ -51,6 +51,20 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 
 **Le nettoyage n'efface que les envois abandonnés** depuis plus de 24 heures. Il ne supprime jamais un fichier d'une conversation.
 
+## Statuts
+
+**Le public est fixé à l'envoi.** Une personne arrivée après, exclue ou bloquée ne reçoit rien, pas même l'existence du statut. L'auteur seul voit qui il a exclu.
+
+**La photo attend qu'on ouvre le statut.** Sur un forfait limité, la bande des statuts ne coûte presque rien. Le mode économie réduit encore la photo envoyée.
+
+**Qui cache sa présence regarde sans être nommé, et ne voit pas qui regarde ses statuts.** C'est la même règle réciproque que pour « en ligne ».
+
+**La durée est comptée par l'ordinateur hôte.** L'horloge d'un téléphone est souvent fausse.
+
+**Répondre envoie un message privé** qui cite le début du statut. Il n'y a pas de deuxième messagerie dans les statuts.
+
+**Chaque statut défile seul, avec un bouton pause**, et s'arrête pendant qu'on écrit une réponse.
+
 ## Réseau qui change
 
 **L'adresse en service est gardée tant qu'elle existe.** Brancher un câble ou activer un VPN ne casse donc pas les liens déjà donnés.

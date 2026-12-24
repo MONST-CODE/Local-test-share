@@ -109,6 +109,7 @@ Result<void> Store::open(const fs::path& folder) {
     journal_->lock = std::move(lock).value();
     journal_->file = std::move(file).value();
     journal_->end = good;
+    (void)expire();
     return ok();
 }
 
@@ -263,6 +264,18 @@ bool Store::apply(const Json& e) {
         if (m == c->second.members.end()) return false;
         m->second.read = std::max(m->second.read, e["upto"].id());
         c->second.rev = rev_ + 1;
+    } else if (t == "status") {
+        if (id == 0 || statuses_.count(id) != 0 || users_.count(e["who"].id()) == 0) return false;
+        Status s;
+        s.id = id; s.user = e["who"].id(); s.client_id = e["cid"].text(); s.text = e["text"].text(); s.color = static_cast<int>(e["color"].integer());
+        s.file = e["file"].id(); s.at = e["at"].integer(); s.rev = rev_ + 1;
+        for (const auto& who : e["except"].items()) s.except.insert(who.id());
+        statuses_.emplace(id, std::move(s));
+    } else if (t == "unstatus" || t == "view") {
+        const auto s = statuses_.find(id);
+        if (s == statuses_.end()) return false;
+        if (t == "view") s->second.views[e["who"].id()] = {e["at"].integer(), rev_ + 1, e["quiet"].truthy()};
+        else { s->second.deleted = true; s->second.text.clear(); s->second.file = 0; s->second.views.clear(); s->second.rev = rev_ + 1; }
     } else if (t == "file") {
         if (id == 0 || files_.count(id) != 0) return false;
         files_[id] = {id, std::string(e["name"].text()), std::string(e["mime"].text()), static_cast<std::uint64_t>(e["size"].integer()),
@@ -529,6 +542,7 @@ Result<MessageId> Store::post(UserId sender, Draft d) {
         if (v >= 0 && v <= max) meta.set(key, v);
     };
     if (d.kind == "code") keep_text("lang", 24);
+    if (d.kind == "text") keep_text("status", 240); // réponse à un statut : son début, pour s'y retrouver.
     if (d.kind == "file") { keep_int("w", 20000); keep_int("h", 20000); keep_int("ms", 3600000); keep_int("voice", 1); }
     if (d.kind == "feedback") { keep_text("app", 80); keep_text("page", 200); keep_text("screen", 40); keep_int("level", 3); }
     const MessageId id = next_;
@@ -609,10 +623,104 @@ bool Store::can_see(UserId who, const Message& m) const {
     return found != c->members.end() && m.id > found->second.from;
 }
 
+// --- statuts --------------------------------------------------------------------
+
+Result<std::uint64_t> Store::post_status(UserId who, StatusDraft d) {
+    using R = Result<std::uint64_t>;
+    if (user(who) == nullptr) return refuse<std::uint64_t>(ErrorCode::NotFound, "Compte introuvable.");
+    if (d.client_id.empty() || d.client_id.size() > 64 || !valid_text(d.client_id)) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Identifiant d'envoi absent.");
+    std::size_t live = 0;
+    for (const auto& [id, s] : statuses_) if (s.user == who) {
+        if (s.client_id == d.client_id) return R::success(id); // renvoi après une coupure.
+        if (d.file != 0 && s.file == d.file) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Cette photo est déjà dans un statut.");
+        if (!s.deleted && clock_() - s.at < kStatusMs) ++live;
+    }
+    if (live >= kMaxStatuses) return refuse<std::uint64_t>(ErrorCode::CapacityExceeded, "Tu as déjà 30 statuts en ligne. Supprime-en un d'abord.");
+    d.text = trimmed(d.text);
+    if (d.text.size() > kMaxStatusBytes || !valid_text(d.text)) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Ce statut est trop long ou contient un caractère illisible.");
+    if (d.file != 0) {
+        const Attachment* f = file(d.file);
+        if (f == nullptr || !f->complete || f->owner != who || f->conversation != 0 || user(who)->photo == f->id) return refuse<std::uint64_t>(ErrorCode::NotFound, "La photo n'est pas arrivée en entier.");
+    } else if (d.text.empty()) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Le statut est vide.");
+    const std::uint64_t id = next_;
+    Json except = Json::list();
+    for (const UserId other : std::set<UserId>(d.except.begin(), d.except.end())) if (other != who && user(other) != nullptr) except.push(other);
+    Json e = Json::map({{"t", "status"}, {"id", id}, {"who", who}, {"cid", d.client_id}, {"text", d.text}, {"color", std::clamp(d.color, 0, 7)}, {"at", clock_()}, {"except", except}});
+    if (d.file != 0) e.set("file", d.file);
+    if (auto done = commit(e); !done) return R::failure(done.error());
+    return R::success(id);
+}
+
+bool Store::can_see_status(UserId viewer, const Status& s) const {
+    const User *me = user(viewer), *author = user(s.user);
+    if (me == nullptr || me->removed || author == nullptr || author->removed || clock_() - s.at >= kStatusMs) return false;
+    if (viewer == s.user) return true;
+    // Une personne arrivée après l'envoi ne faisait pas partie du public choisi.
+    return viewer < s.id && s.except.count(viewer) == 0 && me->blocked.count(s.user) == 0 && author->blocked.count(viewer) == 0;
+}
+
+Result<void> Store::erase_status(UserId who, std::uint64_t id) {
+    const auto s = statuses_.find(id);
+    if (s == statuses_.end() || s->second.deleted || s->second.user != who) return refuse<void>(ErrorCode::NotFound, "Ce statut n'existe plus.");
+    const std::uint64_t photo = s->second.file;
+    if (auto done = commit(Json::map({{"t", "unstatus"}, {"id", id}})); !done) return done;
+    if (photo != 0 && !folder_.empty()) { std::error_code ec; fs::remove(file_path(photo), ec); }
+    return ok();
+}
+
+Result<void> Store::view_status(UserId who, std::uint64_t id) {
+    const auto s = statuses_.find(id);
+    if (s == statuses_.end() || s->second.deleted || !can_see_status(who, s->second)) return refuse<void>(ErrorCode::NotFound, "Ce statut n'existe plus.");
+    if (who == s->second.user || s->second.views.count(who) != 0) return ok();
+    // Qui cache sa présence regarde sans être nommé.
+    return commit(Json::map({{"t", "view"}, {"id", id}, {"who", who}, {"at", clock_()}, {"quiet", user(who)->hidden}}), false);
+}
+
+Json Store::statuses(UserId viewer, std::uint64_t since) const {
+    Json out = Json::list();
+    for (const auto& [id, s] : statuses_) {
+        if (!can_see_status(viewer, s)) continue;
+        const auto mine = s.views.find(viewer);
+        bool changed = s.rev > since || (mine != s.views.end() && mine->second.rev > since);
+        if (viewer == s.user) for (const auto& [who, v] : s.views) changed = changed || v.rev > since;
+        if (!changed) continue;
+        if (s.deleted) { if (since != 0) out.push(Json::map({{"id", id}, {"del", true}})); continue; }
+        // `left` plutôt qu'une date : l'horloge d'un téléphone est souvent fausse.
+        Json one = Json::map({{"id", id}, {"user", s.user}, {"color", s.color}, {"at", s.at}, {"left", std::min(kStatusMs, s.at + kStatusMs - clock_())}});
+        if (!s.text.empty()) one.set("text", s.text);
+        if (const Attachment* f = file(s.file)) one.set("file", Json::map({{"id", f->id}, {"mime", f->mime}, {"size", f->size}}));
+        if (mine != s.views.end()) one.set("seen", true);
+        if (viewer == s.user) {
+            if (!s.except.empty()) one.set("except", static_cast<std::uint64_t>(s.except.size()));
+            if (!user(viewer)->hidden) { // règle réciproque, comme pour « en ligne ».
+                Json views = Json::list();
+                for (const auto& [who, v] : s.views) if (!v.quiet) views.push(Json::map({{"user", who}, {"at", v.at}}));
+                one.set("views", std::move(views));
+            }
+        }
+        out.push(std::move(one));
+    }
+    return out;
+}
+
+std::size_t Store::expire() {
+    std::size_t gone = 0;
+    for (auto it = statuses_.begin(); it != statuses_.end();) {
+        if (clock_() - it->second.at < kStatusMs) { ++it; continue; }
+        if (it->second.file != 0 && !folder_.empty()) { std::error_code ec; fs::remove(file_path(it->second.file), ec); }
+        it = statuses_.erase(it);
+        ++gone;
+    }
+    return gone;
+}
+
 // --- pièces jointes ------------------------------------------------------------
 
 Result<std::uint64_t> Store::declare_file(UserId owner_id, ConversationId conv, std::string_view name, std::string_view mime, std::uint64_t size) {
-    if (!member(conv, owner_id)) return refuse<std::uint64_t>(ErrorCode::NotFound, "Conversation introuvable.");
+    if (conv == 0) { // photo d'un statut : pas de conversation.
+        if (user(owner_id) == nullptr || (mime != "image/webp" && mime != "image/jpeg" && mime != "image/png")) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Un statut accepte seulement une photo.");
+        if (size > kMaxStatusPhoto) return refuse<std::uint64_t>(ErrorCode::TooLarge, "Cette photo est trop lourde pour un statut.");
+    } else if (!member(conv, owner_id)) return refuse<std::uint64_t>(ErrorCode::NotFound, "Conversation introuvable.");
     if (size == 0) return refuse<std::uint64_t>(ErrorCode::InvalidArgument, "Ce fichier est vide.");
     if (size > kMaxFileBytes) return refuse<std::uint64_t>(ErrorCode::TooLarge, "Fichier trop grand pour une conversation. Utilise l'envoi direct du volet Code.");
     std::string clean(name);
@@ -643,6 +751,7 @@ fs::path Store::file_path(std::uint64_t id) const { return folder_ / "fichiers" 
 bool Store::can_read_file(UserId who, const Attachment& f) const {
     if (!f.complete) return false;
     if (f.conversation == 0) { // photo de profil : visible du groupe tant qu'elle est en service.
+        for (const auto& [id, s] : statuses_) if (s.file == f.id) return !s.deleted && can_see_status(who, s);
         const User *me = user(who), *u = user(f.owner);
         return me != nullptr && !me->removed && u != nullptr && u->photo == f.id;
     }
@@ -699,6 +808,7 @@ std::set<std::uint64_t> Store::used_files() const {
     std::set<std::uint64_t> used;
     for (const auto& [id, m] : messages_) if (!m.deleted && m.file != 0) used.insert(m.file);
     for (const auto& [id, u] : users_) if (u.photo != 0) used.insert(u.photo);
+    for (const auto& [id, s] : statuses_) if (s.file != 0) used.insert(s.file);
     return used;
 }
 
@@ -713,6 +823,7 @@ Result<Store::Summary> Store::inspect(const fs::path& folder) {
     Store s([] { return std::int64_t{0}; });
     s.folder_ = folder;
     if (s.replay(folder / "journal.jsonl") == 0) return refuse<Summary>(ErrorCode::NotFound, "Cette sauvegarde est vide ou abîmée.");
+    s.statuses_.clear(); // finis pour la plupart : leurs photos ne manquent à personne.
     Summary out;
     for (const auto& [id, u] : s.users_) { if (!u.removed) ++out.people; if (u.owner) out.owner = u.name; }
     for (const auto& [id, m] : s.messages_) if (!m.deleted) { ++out.messages; out.last = std::max(out.last, m.at); }
@@ -811,6 +922,7 @@ Json Store::sync(UserId who, std::uint64_t since) const {
     out.set("ids", std::move(ids));
     if (fresh) out.set("fresh", true); else for (const Message* m : changed) messages.push(to_json(*m));
     out.set("users", std::move(people)).set("convs", std::move(conversations)).set("msgs", std::move(messages)).set("blocked", std::move(blocked));
+    if (Json status = statuses(who, fresh ? 0 : since); !status.items().empty()) out.set("status", std::move(status));
     if (me != nullptr && me->hidden) out.set("hidden", true);
     return out;
 }

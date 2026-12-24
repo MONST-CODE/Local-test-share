@@ -210,10 +210,63 @@ void durability() {
     }
     std::error_code ec; fs::remove_all(dir, ec);
 }
+
+void statuses() {
+    const fs::path dir = temporary();
+    std::uint64_t first = 0, photo = 0, gone = 0; UserId a = 0, b = 0, c = 0;
+    const auto put = [](const fs::path& path, std::size_t n) { std::ofstream(path, std::ios::binary) << std::string(n, 'x'); };
+    const auto draft = [](const char* cid, const char* body, std::uint64_t file = 0, std::vector<UserId> except = {}) { Store::StatusDraft d; d.client_id = cid; d.text = body; d.file = file; d.except = std::move(except); return d; };
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir));
+        a = s.add_user("Awa", true).value(); b = s.add_user("Boris", false).value(); c = s.add_user("Chantal", false).value();
+        const auto sees = [&](UserId who) { return s.statuses(who).items().size(); };
+        CHECK(!s.post_status(a, draft("v", "   ")) && !s.post_status(a, draft("", "x")) && !s.post_status(a, draft("l", std::string(1501, 'x').c_str())) && !s.post_status(a, draft("f", "", 999)));
+        first = s.post_status(a, draft("1", "Bonjour")).value();
+        CHECK(s.post_status(a, draft("1", "Bonjour")).value() == first && sees(a) == 1 && sees(b) == 1); // renvoi : pas de doublon.
+        const auto mark = s.rev();
+        CHECK(s.statuses(b, mark).items().empty() && s.view_status(b, first) && s.view_status(b, first) && s.view_status(a, first));
+        CHECK(s.statuses(c, mark).items().empty() && s.statuses(b, mark).items().size() == 1 && s.statuses(b).items()[0]["seen"].truthy() && s.statuses(b).items()[0].dump().find("views") == std::string::npos);
+        CHECK(s.statuses(a, mark).items().size() == 1 && s.statuses(a).items()[0]["views"].items().size() == 1);
+        // Public : exclu, bloqué dans un sens ou dans l'autre, arrivé après.
+        const auto secret = s.post_status(a, draft("2", "Surprise pour Chantal", 0, {c})).value();
+        CHECK(sees(b) == 2 && sees(c) == 1 && !s.view_status(c, secret) && s.statuses(c).dump().find("Surprise") == std::string::npos && s.statuses(b).dump().find("except") == std::string::npos);
+        CHECK(s.set_blocked(b, a, true) && sees(b) == 0 && s.set_blocked(b, a, false) && s.set_blocked(a, b, true) && sees(b) == 0 && !s.view_status(b, secret) && s.set_blocked(a, b, false) && sees(b) == 2);
+        const auto late = s.add_user("Didier", false).value();
+        CHECK(sees(late) == 0 && !s.view_status(late, first));
+        // Présence cachée : regarde sans être nommé, et ne voit pas qui regarde.
+        CHECK(s.set_hidden(c, true) && s.view_status(c, first) && s.statuses(a).items()[0]["views"].items().size() == 1);
+        CHECK(s.set_hidden(a, true) && s.statuses(a).dump().find("views") == std::string::npos && s.set_hidden(a, false));
+        // Photo : droits, une seule utilisation, vraie suppression.
+        CHECK(!s.declare_file(a, 0, "x", "application/pdf", 10) && !s.declare_file(a, 0, "x", "image/svg+xml", 10) && !s.declare_file(a, 0, "x", "image/webp", kMaxStatusPhoto + 1));
+        photo = s.declare_file(a, 0, "x", "image/webp", 10).value(); put(s.file_path(photo), 10);
+        CHECK(!s.post_status(a, draft("3", "", photo)) && s.complete_file(a, photo) && !s.post_status(b, draft("3", "", photo)) && !s.can_read_file(b, *s.file(photo)));
+        CHECK(s.post_status(a, draft("3", "", photo, {c})) && s.can_read_file(b, *s.file(photo)) && !s.can_read_file(c, *s.file(photo)) && !s.post_status(a, draft("4", "", photo)) && s.snapshot().files.count(photo) == 1);
+        gone = s.declare_file(b, 0, "x", "image/webp", 10).value(); put(s.file_path(gone), 10); CHECK(s.complete_file(b, gone));
+        const auto mine = s.post_status(b, draft("5", "", gone)).value();
+        const auto before = s.rev();
+        CHECK(!s.erase_status(a, mine) && s.erase_status(b, mine) && !s.erase_status(b, mine) && !fs::exists(s.file_path(gone)) && !s.can_read_file(a, *s.file(gone)));
+        CHECK(s.statuses(a, before).items().size() == 1 && s.statuses(a, before).items()[0]["del"].truthy());
+        const std::array<std::uint8_t, 12> png{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0};
+        CHECK(s.set_photo(a, png) && !s.post_status(a, draft("6", "", s.user(a)->photo))); // supprimer le statut effacerait le profil.
+        for (int i = 0; i < 27; ++i) CHECK(s.post_status(a, draft(("n" + std::to_string(i)).c_str(), "x")));
+        CHECK(!s.post_status(a, draft("trop", "x")));
+    }
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 0 && s.statuses(a).items().size() == 30 && s.statuses(c).items().size() == 28 && s.can_read_file(b, *s.file(photo)));
+        now += kStatusMs;
+        CHECK(s.statuses(a).items().empty() && !s.can_read_file(b, *s.file(photo)) && !s.view_status(b, first) && s.expire() == 31 && !fs::exists(s.file_path(photo)) && fs::exists(s.file_path(s.user(a)->photo)) && s.snapshot().files.size() == 1);
+        CHECK(s.post_status(a, draft("demain", "Un autre jour")));
+    }
+    { Store s(clock_ms); CHECK(s.open(dir) && s.skipped_lines() == 0 && s.statuses(b).items().size() == 1); }
+    { const auto seen = Store::inspect(dir); CHECK(seen && seen.value().missing == 0); }
+    std::error_code ec; fs::remove_all(dir, ec);
+}
 } // namespace
 
 int main() {
-    json(); messaging(); files(); settings(); durability();
-    std::printf("node_store: 5 cases, %d checks, %d failures\n", checks, failures);
+    json(); messaging(); files(); settings(); durability(); statuses();
+    std::printf("node_store: 6 cases, %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

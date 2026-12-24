@@ -11,7 +11,7 @@ export const drive = async (profile, shots) => {
 const portFile = path.join(profile, 'DevToolsActivePort'); for (let i = 0; i < 300 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, 'utf8').includes('\n')); i++) await pause(50);
 const wsUrl = 'ws://127.0.0.1:' + fs.readFileSync(portFile, 'utf8').trim().split('\n').join('');
 const bus = new WebSocket(wsUrl); await new Promise(r => bus.onopen = r); let id = 0; const wait = new Map(), pages = new Map(), targets = [];
-const cmd = (method, params = {}, sessionId) => new Promise((yes, no) => { const n = ++id; wait.set(n, m => m.error ? no(Error(method + ' : ' + m.error.message)) : yes(m.result)); bus.send(JSON.stringify({ id: n, method, params, sessionId })); });
+const cmd = (method, params = {}, sessionId) => new Promise((yes, no) => { const n = ++id, late = setTimeout(() => { wait.delete(n); no(Error(method + ' sans réponse après 15 s')); }, 15000); wait.set(n, m => (clearTimeout(late), m.error) ? no(Error(method + ' : ' + m.error.message)) : yes(m.result)); bus.send(JSON.stringify({ id: n, method, params, sessionId })); });
 bus.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); return; } const p = pages.get(m.sessionId); if (m.method === 'Target.targetCreated') targets.push(m.params.targetInfo); if (!p) return; if (m.method === 'Runtime.exceptionThrown') p.errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/ERR_CONNECTION|WebSocket|net::/.test(m.params.entry.text) && !m.params.entry.url?.includes('/__ldv/p/')) p.errors.push(m.params.entry.text); };
 await cmd('Target.setDiscoverTargets', { discover: true });
 class Page {
@@ -23,7 +23,9 @@ class Page {
   click(t, sel = 'button') { return this.see(`(()=>{const top=document.querySelector('dialog[open]')||document;const b=[...top.querySelectorAll(${JSON.stringify(sel)})].find(b=>b.offsetParent&&!b.disabled&&((b.ariaLabel||'')===${JSON.stringify(t)}||b.innerText.trim().startsWith(${JSON.stringify(t)})));if(!b)return 0;b.click();return 1})()`); }
   async type(sel, t) { await this.see(`(()=>{const e=(document.querySelector('dialog[open]')||document).querySelector(${JSON.stringify(sel)});if(!e)return 0;e.focus();return 1})()`); await this.do('Input.insertText', { text: t }); }
   key(k) { return Promise.all(['keyDown', 'keyUp'].map(type => this.do('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: { Enter: 13, Escape: 27, ArrowUp: 38 }[k], text: k === 'Enter' && type === 'keyDown' ? '\r' : undefined }))); }
-  async shot(n) { if (!this.shots) return; await this.do('Page.bringToFront'); await pause(300); fs.mkdirSync(this.shots, { recursive: true }); fs.writeFileSync(path.join(this.shots, n + '.png'), Buffer.from((await this.do('Page.captureScreenshot', { format: 'png' })).data, 'base64')); }
+  async shot(n) { if (!this.shots) return; await this.do('Page.bringToFront'); await pause(300); fs.mkdirSync(this.shots, { recursive: true }); 
+    // Une fenêtre recouverte ou réduite ne se dessine plus : l'image manque, les contrôles continuent.
+    try { fs.writeFileSync(path.join(this.shots, n + '.png'), Buffer.from((await this.do('Page.captureScreenshot', { format: 'png' })).data, 'base64')); } catch (e) { console.log(`  image « ${n} » absente : ${e.message}`); } }
 }
 return { cmd, pages, targets, Page };
 };
