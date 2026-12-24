@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
         std::cerr << r.error().message << '\n'; return 2;
     }
     std::cout << devlink::kProductName << " — moniteur local " << devlink::kProductVersion
-              << "\nAucun partage actif. Aucun listener LDEVLINK237 ouvert.\n"
+              << "\nAucun partage actif. Aucun listener DEVSKY ouvert.\n"
                  "PROTO\tADRESSE\tPORT\tPID\tPROCESSUS\tORIGINE PROBABLE\tCONFIANCE\tETAT\n";
     for (const auto& [id, service] : registry.services()) {
         (void)id;

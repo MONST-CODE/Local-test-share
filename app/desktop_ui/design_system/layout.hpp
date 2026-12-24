@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/design_system/layout.hpp
+// DEVSKY — app/desktop_ui/design_system/layout.hpp
 // Structure d'agencement global (mandat §17) : Top Bar, Navigation, Content Workspace.
 // L'architecture d'écran sépare strictement l'espace Hôte et l'espace Invité :
 // aucune responsabilité mélangée, aucun écran qui prétend à un état non confirmé
@@ -62,7 +62,7 @@ inline bool is_guest_tab(MainNavigationTab tab) {
     return tab == MainNavigationTab::GuestSessions || tab == MainNavigationTab::GuestJoin;
 }
 
-// Barre supérieure : identité LDEVLINK237, badge de statut réel, bascules thème et espace.
+// Barre supérieure : identité DEVSKY, badge de statut réel, bascules thème et espace.
 // Le texte de statut vient de l'appelant : il doit refléter un état confirmé par le
 // moteur, jamais une intention.
 inline void render_top_bar(
@@ -79,7 +79,7 @@ inline void render_top_bar(
     ImGui::PushStyleColor(ImGuiCol_Border, c.border);
     ImGui::BeginChild("##devlink_topbar", ImVec2(0, 54), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar);
 
-    // Marque officielle LDEVLINK237 : symbole vectoriel reel (geometrie du maitre
+    // Marque officielle DEVSKY : symbole vectoriel reel (geometrie du maitre
     // SVG), nom et signature tires de la source unique d'identite. Aucun scale
     // de police improvise : le nom utilise le niveau hero de la hierarchie.
     const ImVec2 mark_origin = ImGui::GetCursorScreenPos();

@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/json.hpp — JSON strict et borné pour le nœud local.
+// DEVSKY — engine/node/json.hpp — JSON strict et borné pour le nœud local.
 // Lecture : UTF-8 validé, profondeur limitée, aucun octet après la valeur.
 // Écriture : « < » est échappé, une chaîne ne peut donc jamais fermer une balise.
 #include <cstdint>

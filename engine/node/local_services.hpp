@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/local_services.hpp — ce qui tourne sur cette machine,
+// DEVSKY — engine/node/local_services.hpp — ce qui tourne sur cette machine,
 // groupé par projet : l'interface, ses API, et la base de données à protéger.
 #include <cstdint>
 #include <string>
@@ -18,7 +18,7 @@ struct LocalService {
     std::vector<std::uint16_t> uses; // ports locaux auxquels CE service est connecté.
 };
 
-// `ignore` : ports de LDEVLINK237 lui-même.
+// `ignore` : ports de DEVSKY lui-même.
 std::vector<LocalService> group_services(const Inventory& inventory, const std::vector<std::uint16_t>& ignore);
 Result<std::vector<LocalService>> scan_local_services(const std::vector<std::uint16_t>& ignore);
 

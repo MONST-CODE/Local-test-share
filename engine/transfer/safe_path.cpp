@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/transfer/safe_path.cpp
+// DEVSKY — engine/transfer/safe_path.cpp
 #include "safe_path.hpp"
 
 #include <algorithm>

@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/transfer/transfer.cpp
+// DEVSKY — engine/transfer/transfer.cpp
 #include "transfer.hpp"
 #include "relay.hpp"
 
@@ -33,7 +33,7 @@ constexpr std::uint32_t kVersion = 1;
 constexpr std::size_t kHash = 32;
 constexpr std::size_t kIdBytes = 16;
 constexpr std::size_t kMaxControlBytes = 16 * 1024 * 1024; // liste de 10 000 fichiers, carte des blocs.
-constexpr const char* kWorkFolder = ".ldevlink237";
+constexpr const char* kWorkFolder = ".devsky";
 
 enum class Kind : std::uint8_t { Offer = 1, Join, Accept, Refuse, Block, StreamEnd, StreamAck, Commit, Done, Fail, Busy };
 
@@ -44,7 +44,7 @@ template <typename T> Result<T> fail(ErrorCode code, std::string message) {
 }
 Result<void> ok() { return Result<void>::success(); }
 
-net::TransportCredentials credentials(const std::string& code) { return {"ldevlink237-transfer-v1", code}; }
+net::TransportCredentials credentials(const std::string& code) { return {"devsky-transfer-v1", code}; }
 
 Result<void> send_message(SecurePipe& pipe, Kind kind, std::span<const std::uint8_t> payload = {}) {
     PayloadWriter head;

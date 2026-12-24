@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/transfer/safe_path.hpp — un nom de fichier reçu du réseau
+// DEVSKY — engine/transfer/safe_path.hpp — un nom de fichier reçu du réseau
 // est une donnée hostile. Ce module est le SEUL endroit qui transforme un chemin
 // annoncé par un pair en chemin local.
 #include <filesystem>

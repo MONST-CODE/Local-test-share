@@ -1,4 +1,4 @@
-// LDEVLINK237 — web/status.js — statuts de 24 heures : regarder, répondre, publier.
+// DEVSKY — web/status.js — statuts de 24 heures : regarder, répondre, publier.
 // Chargé au premier usage. Une photo n'est téléchargée que lorsqu'on ouvre le statut.
 import { h, icon, ib, btn, hour, day, size, uid, dialog, toast } from './kit.js';
 import { blobUrl, upload, economy } from './net.js';

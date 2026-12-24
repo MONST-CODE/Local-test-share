@@ -1,4 +1,4 @@
-// LDEVLINK237 — web/net.js — liaison avec le nœud, file d'attente, fichiers.
+// DEVSKY — web/net.js — liaison avec le nœud, file d'attente, fichiers.
 export const bytes = { down: 0, up: 0 };
 export const token = () => localStorage.getItem('ldv.token');
 export const setToken = t => t ? localStorage.setItem('ldv.token', t) : localStorage.removeItem('ldv.token');
@@ -77,11 +77,12 @@ export const upload = async (id, blob, onProgress, signal) => {
 };
 
 const cache = new Map(); // id -> adresse locale ; les plus anciennes sont libérées.
-export const blobUrl = async (file, mime) => {
+// `open` : déchiffre sur l'appareil (conversation secrète) avant l'affichage.
+export const blobUrl = async (file, mime, open) => {
   if (cache.has(file.id)) return cache.get(file.id);
   const r = await fetch('/api/file/' + file.id, { headers: auth() }); if (!r.ok) throw Error('indisponible');
   const b = await r.blob(); bytes.down += b.size;
-  const u = URL.createObjectURL(new Blob([b], { type: mime })); cache.set(file.id, u);
+  const u = URL.createObjectURL(open ? await open(await b.arrayBuffer()) : new Blob([b], { type: mime })); cache.set(file.id, u);
   if (cache.size > 80) { const [k, v] = cache.entries().next().value; cache.delete(k); URL.revokeObjectURL(v); }
   return u;
 };

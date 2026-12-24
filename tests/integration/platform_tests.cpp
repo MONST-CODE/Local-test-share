@@ -2027,7 +2027,7 @@ void lan_channel_history_survives_restart() {
     using namespace plpt::net;
     namespace fs = std::filesystem;
     SystemClock clock;
-    const fs::path dir = fs::temp_directory_path() / ("ldevlink237-hist-" + std::to_string(clock.now_monotonic_ms()));
+    const fs::path dir = fs::temp_directory_path() / ("devsky-hist-" + std::to_string(clock.now_monotonic_ms()));
     const std::string path = (dir / "salons.ldh").string();
     const bool tls = tls13_runtime_available();
     auto generated = generate_invite_code(); REQUIRE(generated);

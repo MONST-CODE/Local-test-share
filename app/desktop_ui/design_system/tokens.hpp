@@ -1,6 +1,6 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/design_system/tokens.hpp
-// Design Tokens officiels LDEVLINK237 conformes au mandat d'exécution Trajectoire 1 (§5).
+// DEVSKY — app/desktop_ui/design_system/tokens.hpp
+// Design Tokens officiels DEVSKY conformes au mandat d'exécution Trajectoire 1 (§5).
 #include <imgui.h>
 #include <cstdint>
 

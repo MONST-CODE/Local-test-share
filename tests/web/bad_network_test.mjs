@@ -1,6 +1,6 @@
-// LDEVLINK237 — tests/web/bad_network_test.mjs — la 3G instable, simulée.
+// DEVSKY — tests/web/bad_network_test.mjs — la 3G instable, simulée.
 //
-//   node tests/web/bad_network_test.mjs <ldevlink237.exe>
+//   node tests/web/bad_network_test.mjs <DEVSKY.exe>
 //
 // Un relais TCP entre le téléphone et le nœud impose 50 kb/s, 300 ms de délai
 // ajoutés et des coupures nettes répétées. TCP masque la perte de paquets : elle

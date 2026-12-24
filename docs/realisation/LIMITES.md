@@ -1,6 +1,6 @@
 # Ce qui ne marche pas, ou n'est pas encore prouvé
 
-À lire avant de présenter LDEVLINK237 à quelqu'un.
+À lire avant de présenter DEVSKY à quelqu'un.
 
 ## Jamais essayé
 
@@ -13,8 +13,11 @@
 ## Limites connues
 
 - **L'avertissement de sécurité du navigateur.** Le nœud crée son propre certificat. Le navigateur ne le connaît pas et prévient à la première visite. La connexion est chiffrée, mais c'est un vrai frein pour une personne non technicienne. Un domaine et un certificat reconnu le supprimeront.
-- **Pas de chiffrement de bout en bout.** Les échanges sont chiffrés sur le réseau, mais la personne qui héberge peut lire les messages de son ordinateur.
-- **Les messages ne sont pas chiffrés sur le disque.** Une personne qui a accès à la session Windows peut les lire. La sauvegarde non plus : une clé USB perdue peut être lue par celui qui la trouve.
+- **Les conversations ordinaires ne sont pas chiffrées de bout en bout.** Elles sont chiffrées sur le réseau et sur le disque, mais l'ordinateur hôte peut les lire, tout comme une personne qui ouvre sa session Windows. Seules les **conversations secrètes** (à deux, sur un seul appareil chacun) échappent à l'hôte. Le détail figure dans [ADR-022](../ADR/ADR-022-chiffrement-et-fonctions-de-messagerie.md).
+- **Sans sauvegarde, perdre la clé du disque `cle.ldv` fait perdre l'historique.** Sous Windows, elle ne s'ouvre que dans la même session : une réinstallation de Windows la rend illisible. Chaque sauvegarde emporte une copie de cette clé. Sous Linux, la clé est rangée à côté des données.
+- **Une conversation secrète est liée au navigateur.** Effacer les données du site, ou changer de téléphone, rend son historique illisible. Elle n'existe pas en groupe. L'hôte voit qui parle à qui et quand, mais pas ce qui est dit.
+- **Le chiffrement n'a pas été revu par une personne extérieure.**
+- **Une sauvegarde contient la clé de ses données**, pour pouvoir être restaurée sur un autre ordinateur. Une clé USB de sauvegarde perdue peut donc être lue par la personne qui la trouve : garde-la en lieu sûr.
 - **La sauvegarde automatique n'a lieu que si l'application est ouverte et le disque branché.** Elle prévient en cas d'échec, mais pas si le disque reste débranché : la date de la dernière copie est dans Données et stockage.
 - **Un message supprimé disparaît de l'application, mais son texte reste dans le journal** et donc dans les sauvegardes. Un fichier supprimé, lui, est effacé des deux.
 - **Un statut fini ou supprimé disparaît de l'application et sa photo est effacée, mais son texte reste dans le journal**, comme pour un message supprimé.
@@ -34,10 +37,10 @@
 
 ## Pas encore fait
 
-- Statuts en vidéo, application Android et iPhone, prise de contrôle à distance, messages éphémères.
+- Statuts en vidéo, prise de contrôle à distance. Les applications Android et iPhone sont écrites dans `mobile/`, sans compilation vérifiée.
 - Compression des fichiers texte pendant l'envoi.
 - Relier l'ancien poste SDL3/ImGui au nouveau nœud.
-- Avant le mode en ligne : chiffrement de bout en bout, comptes récupérables sans l'aide de l'hôte, protection contre les abus, essai de charge, revue de sécurité par une personne extérieure.
+- Avant le mode en ligne : chiffrement de bout en bout des groupes, comptes récupérables sans l'aide de l'hôte, protection contre les abus, essai de charge, revue de sécurité par une personne extérieure.
 
 ## Ce qui dépend de vous
 

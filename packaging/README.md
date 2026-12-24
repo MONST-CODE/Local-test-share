@@ -10,10 +10,10 @@ non fiable.
   leurs licences dans `licenses/`. L'hôte a besoin du runtime Microsoft Edge
   WebView2 (présent par défaut sur Windows 11). L'archive Linux contient le
   moniteur et le poste desktop, sans partage navigateur (Windows seulement).
-- **Messagerie LDEVLINK237** : `bin/ldevlink237-app.exe` (fenêtre Windows) ou
-  `bin/ldevlink237` (terminal, Windows et Linux). Messages, appels, fichiers et partage
+- **Messagerie DEVSKY** : `bin/DEVSKY.exe` (fenêtre Windows) ou
+  `bin/devsky` (terminal, Windows et Linux). Messages, appels, fichiers et partage
   d'application sur le même réseau. Les messages sont conservés sur l'ordinateur hôte,
-  dans `%LOCALAPPDATA%\LDEVLINK237`. Fermer la fenêtre la range près de l'horloge ; clic
+  dans `%LOCALAPPDATA%\DEVSKY`. Fermer la fenêtre la range près de l'horloge ; clic
   droit puis Quitter pour l'arrêter. Le reste de cette page décrit le poste DevLink.
 - **Hôte** : repère les serveurs locaux, partage l'application choisie dans un
   navigateur isolé qui tourne sur votre machine, approuve ou révoque les invités,

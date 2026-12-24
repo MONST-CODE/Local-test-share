@@ -1,6 +1,6 @@
-// LDEVLINK237 — tests/web/browser_test.mjs — l'application dans un vrai navigateur.
+// DEVSKY — tests/web/browser_test.mjs — l'application dans un vrai navigateur.
 //
-//   node tests/web/browser_test.mjs <ldevlink237.exe> [dossier de captures]
+//   node tests/web/browser_test.mjs <DEVSKY.exe> [dossier de captures]
 //
 // Edge ou Chrome sans fenêtre, piloté par son protocole de débogage : deux
 // personnes, micro et caméra factices, certificat auto-signé accepté. Une souris est

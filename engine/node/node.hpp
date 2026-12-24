@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/node.hpp — le nœud local : une messagerie complète
+// DEVSKY — engine/node/node.hpp — le nœud local : une messagerie complète
 // servie par UN ordinateur aux téléphones et ordinateurs du même réseau.
 //
 // Deux portes : http://127.0.0.1 pour la personne qui l'a installé, et HTTPS sur
@@ -111,6 +111,7 @@ private:
     std::atomic<std::uint64_t> saved_bytes_{0};
     std::condition_variable wake_;                       // arrêt, ou sauvegarde demandée.
     std::jthread watcher_, saver_;
+    std::jthread janitor_;                               // efface les messages éphémères à l'heure dite.
 };
 
 struct WebAsset { std::string_view path, type, body; };

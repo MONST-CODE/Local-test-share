@@ -1,4 +1,4 @@
-// LDEVLINK237 — tests/web/drive.mjs — pilote un navigateur ou l'application Windows
+// DEVSKY — tests/web/drive.mjs — pilote un navigateur ou l'application Windows
 // par le protocole de débogage de Chromium. Aucune dépendance.
 import fs from 'fs'; import path from 'path';
 const pause = ms => new Promise(r => setTimeout(r, ms));

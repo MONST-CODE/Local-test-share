@@ -67,7 +67,7 @@ jobs:
         run: call build.bat test debug --native-ui
       - name: Local messenger, sharing and weak network from outside (Node.js, Edge)
         if: ${{ !cancelled() }} # indépendant du poste desktop : tourne même s'il échoue.
-        run: node tests/web/run.mjs out\windows\debug\bin\ldevlink237.exe
+        run: node tests/web/run.mjs out\windows\debug\bin\DEVSKY.exe
       - name: VS Code Release task command from ordinary cmd
         run: cmd.exe /d /c build.bat release
       - name: Release native Windows window and direct tests
@@ -122,7 +122,7 @@ jobs:
         run: xvfb-run -a ./build.sh test debug --native-ui
       - name: Local messenger, sharing and weak network from outside (Node.js)
         if: ${{ !cancelled() }} # indépendant du poste desktop : tourne même s'il échoue.
-        run: node tests/web/run.mjs out/linux/debug/bin/ldevlink237
+        run: node tests/web/run.mjs out/linux/debug/bin/devsky
       - name: Release compile
         run: ./build.sh release --verbose
       - name: Direct Release tests and X11 window

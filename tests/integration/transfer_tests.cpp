@@ -1,4 +1,4 @@
-// LDEVLINK237 — tests/integration/transfer_tests.cpp — transferts réels sur la
+// DEVSKY — tests/integration/transfer_tests.cpp — transferts réels sur la
 // boucle locale : vrais sockets, vrai TLS 1.3, vrais fichiers.
 #include <algorithm>
 #include <atomic>
@@ -159,7 +159,7 @@ void folder_round_trip() {
     CHECK(get(to.path / "projet" / "gros.bin") == big);
     CHECK(fs::file_size(to.path / "projet" / "vide.txt") == 0);
     CHECK(get(to.path / "projet" / "sous" / path_from_utf8("été.txt")) == (std::vector<std::uint8_t>{'o', 'k'}));
-    CHECK(!fs::exists(to.path / ".ldevlink237"));
+    CHECK(!fs::exists(to.path / ".devsky"));
     // Le ticket n'est pas réutilisable.
     CHECK(!sender.send(ticket.value(), {from.path / "projet"}));
 #ifdef _WIN32
@@ -291,7 +291,7 @@ void poisoned_resume() {
     }
     std::this_thread::sleep_for(300ms);
     fs::path part;
-    for (const auto& entry : fs::directory_iterator(to.path / ".ldevlink237")) if (entry.path().extension() == ".part") part = entry.path();
+    for (const auto& entry : fs::directory_iterator(to.path / ".devsky")) if (entry.path().extension() == ".part") part = entry.path();
     CHECK(!part.empty());
     {
         auto file = RandomFile::open_write(part);

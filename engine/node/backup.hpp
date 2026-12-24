@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/backup.hpp — sauvegarder et retrouver un groupe entier.
+// DEVSKY — engine/node/backup.hpp — sauvegarder et retrouver un groupe entier.
 //
 // Une sauvegarde est un dossier de données ordinaire : le même journal, les mêmes
 // fichiers. Elle s'ouvre donc sans outil particulier. Seul ce qui manque est copié.

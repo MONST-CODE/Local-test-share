@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/node/gateway.cpp
+// DEVSKY — engine/node/gateway.cpp
 #include "gateway.hpp"
 
 #include <algorithm>
@@ -90,7 +90,7 @@ std::string adapt_policy(std::string_view policy, std::string& nonce) {
 namespace {
 
 std::string page(std::string_view title, std::string_view text) {
-    return "<!doctype html><html lang=fr><meta charset=utf-8><meta name=viewport content='width=device-width'><title>LDEVLINK237</title>"
+    return "<!doctype html><html lang=fr><meta charset=utf-8><meta name=viewport content='width=device-width'><title>DEVSKY</title>"
         "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#17100E;color:#FAF0E6;font:17px/1.5 system-ui,sans-serif}"
         "main{max-width:26rem;padding:24px}h1{font-size:1.4rem;margin:0 0 8px}p{margin:0;color:#B9A79C}</style><main><h1>" + std::string(title) + "</h1><p>" + std::string(text) + "</p></main></html>";
 }
@@ -325,7 +325,7 @@ void Gateway::serve(Stream& stream) {
         }
         const std::uint64_t user = session_of(request);
         if (user == 0 || (config_.still_allowed && !config_.still_allowed(user))) {
-            reply(403, "text/html; charset=utf-8", page("Accès réservé aux invités", "Ouvre cette application depuis la conversation LDEVLINK237."), kPageHeaders, false);
+            reply(403, "text/html; charset=utf-8", page("Accès réservé aux invités", "Ouvre cette application depuis la conversation DEVSKY."), kPageHeaders, false);
             return;
         }
         // Une page d'un autre site ne peut pas agir au nom de l'invité.

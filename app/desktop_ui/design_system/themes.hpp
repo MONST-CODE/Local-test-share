@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/design_system/themes.hpp
+// DEVSKY — app/desktop_ui/design_system/themes.hpp
 // Définition des thèmes DevDark et DevLight et gestion du style ImGui.
 #include "tokens.hpp"
 

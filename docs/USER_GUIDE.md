@@ -152,8 +152,8 @@ Douze symboles sont proposés dans la fenêtre **☺+** :
   salons sur ce poste », dans la configuration du partage, côté **hôte**. Seul
   l'hôte stocke l'historique. À leur arrivée, les invités reçoivent les derniers
   messages de chaque salon.
-- **Emplacement** : `%LOCALAPPDATA%\LDEVLINK237\historique\<nom-de-session>.ldh`
-  (sous Linux : `~/.local/share/ldevlink237/historique/`). Il y a un fichier par
+- **Emplacement** : `%LOCALAPPDATA%\DEVSKY\historique\<nom-de-session>.ldh`
+  (sous Linux : `~/.local/share/devsky/historique/`). Il y a un fichier par
   **nom de session** : relancez une session du même nom pour retrouver vos salons,
   vos messages, vos réactions et vos épinglés. Le dépôt partagé ne contient jamais
   ce fichier.

@@ -1,4 +1,4 @@
-// LDEVLINK237 — tests/unit/node_store_tests.cpp — JSON strict et messagerie durable.
+// DEVSKY — tests/unit/node_store_tests.cpp — JSON strict et messagerie durable.
 #include <array>
 #include <cstdio>
 #include <filesystem>
@@ -202,8 +202,11 @@ void durability() {
         std::ifstream in(dir / "journal.jsonl", std::ios::binary);
         std::string all((std::istreambuf_iterator<char>(in)), {});
         in.close();
-        const auto at = all.find("\"cid\":\"5\"");
-        all[at + 1] = '\x02';
+        // Journal chiffré : on abîme un octet au milieu de la 10e ligne, l'étiquette GCM la rejette.
+        std::size_t at = 0;
+        for (int line = 0; line < 9; ++line) at = all.find('\n', at) + 1;
+        CHECK(all[at] == '~' && all.find("message") == std::string::npos); // rien de lisible sur le disque
+        all[at + 20] = all[at + 20] == 'A' ? 'B' : 'A';
         std::ofstream(dir / "journal.jsonl", std::ios::binary | std::ios::trunc) << all;
         Store s(clock_ms);
         CHECK(s.open(dir) && s.skipped_lines() == 1 && s.conversation(c)->messages.size() == 20);
@@ -261,12 +264,91 @@ void statuses() {
     }
     { Store s(clock_ms); CHECK(s.open(dir) && s.skipped_lines() == 0 && s.statuses(b).items().size() == 1); }
     { const auto seen = Store::inspect(dir); CHECK(seen && seen.value().missing == 0); }
+}
+
+// Fonctions inspirées de Telegram et Discord : épingles, sondages, transferts,
+// favoris, rangement, annonces, messages éphémères, conversations secrètes, et
+// tout cela survit à un redémarrage depuis le journal chiffré.
+void features() {
+    const auto dir = temporary();
+    const std::string key(87, 'A'), pub = key + "=", key2 = std::string(86, 'B') + "==";
+    UserId a = 0, b = 0, c = 0; ConversationId g = 0, ab = 0, sec = 0; MessageId m1 = 0, poll = 0, fwd = 0;
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && !s.protection().empty());
+        a = s.add_user("Awa", true).value(); b = s.add_user("Boris", false).value(); c = s.add_user("Chantal", false).value();
+        g = s.create_group(a, "Projet", {b}).value(); ab = s.direct(a, b).value();
+        m1 = s.post(b, text(g, "1", "Réunion à 18 h")).value();
+        // épingles : réservées aux administrateurs d'un groupe
+        CHECK(!s.pin(b, m1, true) && s.pin(a, m1, true) && s.conversation(g)->pins.size() == 1 && s.to_json(*s.conversation(g), b)["pins"].items().size() == 1);
+        CHECK(!s.pin(c, m1, true)); // pas membre
+        // sondage
+        Store::Draft d = text(g, "p", "Quel jour ?"); d.kind = "poll";
+        CHECK(!s.post(a, d)); // sans réponses
+        d.meta = Json::map({{"opts", Json::list().push("Lundi").push("Mardi").push("Mercredi")}}); poll = s.post(a, d).value();
+        CHECK(s.vote(b, poll, {1}) && !s.vote(b, poll, {0, 1}) && !s.vote(b, poll, {7}) && !s.vote(c, poll, {0}));
+        CHECK(s.to_json(*s.message(poll))["votes"]["1"].items().size() == 1);
+        CHECK(!s.close_poll(b, poll) && s.close_poll(a, poll) && !s.vote(b, poll, {0}));
+        // transfert : mêmes octets, pas de copie ; le fichier survit à la suppression de l'original
+        const auto f = s.declare_file(b, g, "plan.pdf", "application/pdf", 4).value();
+        { std::vector<std::uint8_t> raw{'P', 'L', 'A', 'N'}; CHECK(s.file_key(f) && Vault::crypt(*s.file_key(f), 0, raw)); std::ofstream(s.file_path(f), std::ios::binary).write(reinterpret_cast<const char*>(raw.data()), 4); }
+        CHECK(s.complete_file(b, f));
+        Store::Draft fd = text(g, "f", ""); fd.kind = "file"; fd.file = f; const auto withFile = s.post(b, fd).value();
+        fwd = s.forward(a, withFile, ab, "x").value();
+        CHECK(s.message(fwd)->meta["fwd"].id() == b && s.file(s.message(fwd)->file)->base == f && s.forward(a, withFile, ab, "x").value() == fwd);
+        CHECK(!s.forward(c, withFile, ab, "y")); // ne voit pas l'original
+        CHECK(s.erase(b, withFile) && fs::exists(s.file_path(s.message(fwd)->file)) && s.can_read_file(b, *s.file(s.message(fwd)->file)));
+        // favoris : privés
+        CHECK(s.save(b, m1, true) && s.saved(b).items().size() == 1 && s.saved(a).items().empty() && !s.save(c, m1, true));
+        CHECK(s.sync(b, 0)["saved"].items().size() == 1 && s.sync(a, 0)["saved"].items().empty());
+        // rangement : propre à chacun
+        CHECK(s.place(b, g, true, false) && s.to_json(*s.conversation(g), b)["pinned"].truthy() && !s.to_json(*s.conversation(g), a)["pinned"].truthy());
+        // groupe d'annonces
+        CHECK(!s.configure(b, g, Json::map({{"locked", true}})) && s.configure(a, g, Json::map({{"locked", true}, {"about", "Infos du projet"}})));
+        CHECK(!s.post(b, text(g, "2", "je peux ?")) && s.post(a, text(g, "3", "annonce")) && s.conversation(g)->about == "Infos du projet");
+        CHECK(!s.configure(a, ab, Json::map({{"locked", true}}))); // réservé aux groupes
+        // messages éphémères
+        CHECK(!s.configure(b, ab, Json::map({{"ttl", 10}})) && s.configure(b, ab, Json::map({{"ttl", 5000}})));
+        const auto gone = s.post(a, text(ab, "e", "disparais")).value();
+        CHECK(s.message(gone)->ttl == 5000 && s.expire_messages() == 0);
+        now += 6000; CHECK(s.expire_messages() >= 1 && s.message(gone)->deleted);
+        // conversation secrète : clés publiques seulement, liée à un appareil
+        CHECK(!s.open_secret(a, b, "0123456789abcdef", "pas une clé") && !s.open_secret(a, a, "0123456789abcdef", pub));
+        sec = s.open_secret(a, b, "0123456789abcdef", pub).value();
+        CHECK(s.conversation(sec)->secret && s.direct(a, b).value() == ab); // ne remplace pas la conversation ordinaire
+        CHECK(!s.post(a, [&] { auto x = text(sec, "s1", "e1.xx"); x.device = "0123456789abcdef"; return x; }())); // l'autre n'a pas accepté
+        CHECK(!s.accept_secret(c, sec, "fedcba9876543210", key2) && s.accept_secret(b, sec, "fedcba9876543210", key2) && !s.accept_secret(b, sec, "fedcba9876543210", key2));
+        auto sd = text(sec, "s2", "e1.chiffré"); sd.device = "0123456789abcdef"; CHECK(s.post(a, sd));
+        sd.client_id = "s3"; sd.device = "1111111111111111"; CHECK(!s.post(a, sd)); // autre appareil du même compte
+        sd.kind = "poll"; sd.device = "0123456789abcdef"; sd.client_id = "s4"; CHECK(!s.post(a, sd));
+        CHECK(!s.forward(a, m1, sec, "z")); // on ne transfère rien dans un secret
+        const Json j = s.to_json(*s.conversation(sec), a);
+        CHECK(j["secret"].truthy() && j["members"].items()[0]["key"].text().size() == 88);
+    }
+    {
+        std::ifstream in(dir / "journal.jsonl", std::ios::binary);
+        const std::string all((std::istreambuf_iterator<char>(in)), {});
+        CHECK(all.find("Réunion") == std::string::npos && all.find("Projet") == std::string::npos && all.find("plan.pdf") == std::string::npos);
+    }
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 0);
+        CHECK(s.conversation(g)->pins.size() == 1 && s.conversation(g)->locked && s.conversation(ab)->ttl == 5000 && s.conversation(sec)->secret);
+        CHECK(s.message(poll)->meta["closed"].truthy() && s.message(poll)->votes.at(b) == std::vector<int>{1} && s.user(b)->saved.count(m1) == 1);
+        CHECK(s.conversation(sec)->members.at(b).device == "fedcba9876543210");
+        // le fichier transféré se relit en clair à travers sa clé
+        const auto id = s.message(fwd)->file; const auto k = s.file_key(id);
+        std::vector<std::uint8_t> bytes(4);
+        { std::ifstream in(s.file_path(id), std::ios::binary); in.read(reinterpret_cast<char*>(bytes.data()), 4); }
+        CHECK(k && std::string(bytes.begin(), bytes.end()) != "PLAN");
+        CHECK(Vault::crypt(*k, 0, bytes) && std::string(bytes.begin(), bytes.end()) == "PLAN");
+    }
     std::error_code ec; fs::remove_all(dir, ec);
 }
 } // namespace
 
 int main() {
-    json(); messaging(); files(); settings(); durability(); statuses();
-    std::printf("node_store: 6 cases, %d checks, %d failures\n", checks, failures);
+    json(); messaging(); files(); settings(); durability(); statuses(); features();
+    std::printf("node_store: 7 cases, %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

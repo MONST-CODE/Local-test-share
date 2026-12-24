@@ -1,4 +1,4 @@
-# Changelog — LDEVLINK237 (ex-DevLink)
+# Changelog — DEVSKY (ex-LDEVLINK237, ex-DevLink)
 
 > **Historique non qualifié, pas une déclaration de release.** Les entrées datées du
 > 17 novembre contiennent des affirmations qui ne correspondaient pas au code audité
@@ -10,7 +10,40 @@ Toutes les évolutions et jalons notables de **DevLink** sont consignés dans ce
 
 ---
 
-## Non publié — LDEVLINK237
+## Non publié — DEVSKY
+
+- **Nouveau nom : DEVSKY** (ex-LDEVLINK237) partout : fenêtre, interface, terminal,
+  bandeau de build, documentation, applications mobiles. Le dossier de données
+  `LDEVLINK237` et les sauvegardes `LDEVLINK237-sauvegarde` déjà présents sont
+  repris automatiquement.
+- **Un seul programme, `DEVSKY.exe`** : un double-clic ouvre la fenêtre ;
+  `DEVSKY --terminal`, `DEVSKY recevoir`, `DEVSKY envoyer` et `DEVSKY version`
+  donnent le mode terminal. Le dossier `bin` d'une version normale ne contient plus
+  que lui et ses DLL. Les outils de l'ancien poste DevLink ne sont construits que
+  pour leurs tests. Les anciens exécutables sont rangés dans `out/old`, pour
+  l'historique seulement.
+- **Sauvegarde chiffrée** : elle copie les fichiers chiffrés tels quels et emporte
+  la clé, pour être restaurée sur un autre ordinateur. Sous Windows, la clé y est de
+  nouveau protégée par DPAPI à la restauration.
+- Les fenêtres Détails, Actions sur un message et Nouvelle conversation se chargent
+  au premier clic (`menus.js`).
+- **Applications Android (Kotlin) et iPhone (Swift)** écrites dans `mobile/`,
+  compatibles avec les conversations secrètes. Elles n'ont pas encore été compilées.
+
+- **Chiffrement sur le disque** (ADR-022) : journal en AES-256-GCM ligne par ligne,
+  fichiers en AES-256-CTR (clé propre à chaque fichier), clé maîtresse protégée par
+  DPAPI sous Windows. Les anciens dossiers sont migrés sans perte au premier démarrage.
+- **Conversations secrètes** façon Telegram : à deux, chiffrées de bout en bout dans
+  le navigateur (ECDH P-256, HKDF, AES-256-GCM), liées à un appareil, avec une
+  empreinte à comparer. Les fichiers sont chiffrés par blocs.
+- **Fonctions de messagerie** façon Telegram et Discord : épingles, sondages,
+  transfert (fichiers sans copie sur le disque), messages enregistrés, conversations
+  épinglées ou archivées, groupes d'annonces avec description, messages éphémères
+  effacés par le nœud, mise en forme (**gras**, __italique__, ~~barré~~, `code`,
+  ||masqué||, citations), « Lu par… », mode Ne pas déranger, filtres de la liste,
+  séparateur « Nouveaux messages », raccourcis clavier.
+- Les modules `call.js`, `more.js` et `secret.js` se chargent à la demande :
+  la première page reste sous 130 000 octets.
 
 - **Nouveau nom : LDEVLINK237** (fenêtre, bandeau de build, interface, CLI). Les
   identifiants de fil et de cryptographie (`plpt`, libellés de dérivation) et les

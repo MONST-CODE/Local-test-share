@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/transfer/secure_pipe.hpp — lecture/écriture complètes sur
+// DEVSKY — engine/transfer/secure_pipe.hpp — lecture/écriture complètes sur
 // un canal TLS 1.3 non bloquant, avec délai d'inactivité et annulation. Le délai
 // court entre deux octets, pas sur la durée totale : un gros fichier sur une
 // connexion lente n'est jamais coupé tant que quelque chose avance.

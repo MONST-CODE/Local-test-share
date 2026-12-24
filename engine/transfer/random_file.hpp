@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/transfer/random_file.hpp — lectures et écritures à une
+// DEVSKY — engine/transfer/random_file.hpp — lectures et écritures à une
 // position donnée (pread/pwrite, OVERLAPPED) : plusieurs flux se partagent le
 // même fichier sans verrou ni position courante commune.
 #include <cstdint>

@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/transfer/relay.hpp — le relais aveugle du mode en ligne.
+// DEVSKY — engine/transfer/relay.hpp — le relais aveugle du mode en ligne.
 //
 // Deux ordinateurs derrière une box ou un réseau mobile ne peuvent pas se joindre
 // directement. Chacun appelle donc le relais, qui apparie les deux appels et

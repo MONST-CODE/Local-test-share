@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/gateway.hpp — passerelle de partage d'une application.
+// DEVSKY — engine/node/gateway.hpp — passerelle de partage d'une application.
 //
 // Les invités ouvrent UNE adresse. L'application partagée peut elle-même appeler
 // d'autres ports (« http://localhost:5400/api ») : sur le téléphone de l'invité,

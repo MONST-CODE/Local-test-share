@@ -1,4 +1,4 @@
-// LDEVLINK237 — app/desktop_ui/design_system/typography.cpp
+// DEVSKY — app/desktop_ui/design_system/typography.cpp
 // Chargement réel des polices et niveaux typographiques (mandat §17).
 //
 // Chaîne de résolution, dans l'ordre :
@@ -54,7 +54,7 @@ bool file_exists(const std::string& path) {
 std::vector<Candidate> ui_candidates() {
     std::vector<Candidate> list;
     // 1. Police embarquée du dépôt (extension documentée, licence dans NOTICE).
-    list.push_back(Candidate{"assets/fonts/ui-regular.ttf", "police embarquée LDEVLINK237"});
+    list.push_back(Candidate{"assets/fonts/ui-regular.ttf", "police embarquée DEVSKY"});
     // 2. Windows : famille d'interface native.
     const char* system_root = std::getenv("SystemRoot");
     const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
@@ -70,7 +70,7 @@ std::vector<Candidate> ui_candidates() {
 
 std::vector<Candidate> semibold_candidates() {
     std::vector<Candidate> list;
-    list.push_back(Candidate{"assets/fonts/ui-semibold.ttf", "police embarquée LDEVLINK237 (semibold)"});
+    list.push_back(Candidate{"assets/fonts/ui-semibold.ttf", "police embarquée DEVSKY (semibold)"});
     const char* system_root = std::getenv("SystemRoot");
     const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
     list.push_back(Candidate{win_fonts + "seguisb.ttf", "Segoe UI Semibold"});
@@ -84,7 +84,7 @@ std::vector<Candidate> semibold_candidates() {
 
 std::vector<Candidate> mono_candidates() {
     std::vector<Candidate> list;
-    list.push_back(Candidate{"assets/fonts/ui-mono.ttf", "mono embarquée LDEVLINK237"});
+    list.push_back(Candidate{"assets/fonts/ui-mono.ttf", "mono embarquée DEVSKY"});
     const char* system_root = std::getenv("SystemRoot");
     const std::string win_fonts = std::string(system_root && *system_root ? system_root : "C:\\Windows") + "\\Fonts\\";
     // Le fichier Windows de Consolas s'appelle consola.ttf (pas consolas.ttf) :

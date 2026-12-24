@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/net/chat_hub.cpp — salons de discussion (protocole 1.6).
+// DEVSKY — engine/net/chat_hub.cpp — salons de discussion (protocole 1.6).
 #include "chat_hub.hpp"
 
 #include <algorithm>

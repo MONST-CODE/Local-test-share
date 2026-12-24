@@ -2052,7 +2052,7 @@ static void chat_hub_history_persists_and_rejects_corruption() {
     }
 
     // Fichier : écriture atomique, relecture, effacement. Chemin accentué.
-    const fs::path dir = fs::temp_directory_path() / ("ldevlink237-test-" + std::to_string(rng()));
+    const fs::path dir = fs::temp_directory_path() / ("devsky-test-" + std::to_string(rng()));
     const std::string path = (dir / "historique-é.ldh").string();
     REQUIRE(save_history_file(path, hub).has_value());
     ChatHub from_disk(false);

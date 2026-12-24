@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/node/node.cpp
+// DEVSKY — engine/node/node.cpp
 #include "node.hpp"
 
 #include <algorithm>
@@ -52,7 +52,7 @@ constexpr std::string_view kNoStore = "Cache-Control: no-store\r\n";
 std::string device_name(std::string_view agent) {
     const auto has = [&](std::string_view s) { return agent.find(s) != std::string_view::npos; };
     const char* system = has("Android") ? "Android" : has("iPhone") ? "iPhone" : has("iPad") ? "iPad" : has("Windows") ? "Windows" : has("Mac OS") ? "Mac" : has("Linux") ? "Linux" : "";
-    const char* program = has("LDEVLINK237") ? "Application" : has("Edg") ? "Edge" : has("OPR/") ? "Opera" : has("SamsungBrowser") ? "Samsung Internet" : has("Firefox") || has("FxiOS") ? "Firefox"
+    const char* program = has("DEVSKY") ? "Application" : has("Edg") ? "Edge" : has("OPR/") ? "Opera" : has("SamsungBrowser") ? "Samsung Internet" : has("Firefox") || has("FxiOS") ? "Firefox"
         : has("Chrome") || has("CriOS") ? "Chrome" : has("Safari") ? "Safari" : "";
     if (*program == 0) return *system == 0 ? std::string() : std::string(system);
     return *system == 0 ? std::string(program) : std::string(program) + " sur " + system;
@@ -111,6 +111,15 @@ Result<void> Node::start() {
         Json meta = store_.message(id)->meta;
         (void)store_.set_meta(id, meta.set("on", false));
     }
+    janitor_ = std::jthread([this](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            {
+                std::lock_guard lock(mutex_);
+                if (const auto due = store_.next_expiry(); due != 0 && due <= wall_ms() && store_.expire_messages() != 0) changed();
+            }
+            for (int i = 0; i < 5 && !stop.stop_requested(); ++i) std::this_thread::sleep_for(100ms);
+        }
+    });
     if (config_.find_lan) lan_ = config_.find_lan();
     else if (auto resolved = resolve_bind_address(config_.lan, IpFamily::Ipv4)) { lan_ = resolved.value().address; lan_note_ = resolved.value().note; }
     if (auto reach = transfer::check_reach(lan_); lan_.valid() && !lan_.is_any() && !reach) return reach;
@@ -276,6 +285,7 @@ void Node::stop() {
     wake_.notify_all();
     if (watcher_.joinable()) watcher_.join();
     if (saver_.joinable()) saver_.join();
+    if (janitor_.joinable()) { janitor_.request_stop(); janitor_.join(); }
     std::map<std::uint64_t, std::shared_ptr<Share>> shares;
     std::unique_ptr<Incoming> incoming;
     std::unique_ptr<Outgoing> outgoing;
@@ -402,7 +412,7 @@ bool Node::serve_api(Stream& stream, HttpReader& reader, const HttpHead& request
     if (request.path == "/api/claim" && local) { // la personne qui a lancé le programme.
         std::lock_guard lock(mutex_);
         const auto link = owner_links_.find(std::string((*json)["once"].text()));
-        if (link == owner_links_.end() || link->second < Clock::now()) return reply(403, error_json("Ce lien a expiré. Relance LDEVLINK237 pour en obtenir un nouveau."));
+        if (link == owner_links_.end() || link->second < Clock::now()) return reply(403, error_json("Ce lien a expiré. Relance DEVSKY pour en obtenir un nouveau."));
         UserId owner = store_.owner();
         if (owner == 0) {
             if ((*json)["name"].text().empty()) return reply(200, Json::map({{"need", "name"}}));
@@ -470,6 +480,7 @@ bool Node::serve_file(Stream& stream, HttpReader& reader, const HttpHead& reques
     if (found == nullptr) return reply(404, error_json("Introuvable."), !had_body);
     const Attachment file = *found;
     const fs::path path = store_.file_path(id);
+    const std::optional<FileKey> key = store_.file_key(id); // octets chiffrés sur le disque.
     std::error_code ec;
 
     if (request.method == "PUT" || tail == "/state") {
@@ -505,7 +516,8 @@ bool Node::serve_file(Stream& stream, HttpReader& reader, const HttpHead& reques
                 auto got = reader.read(std::span(chunk).first(static_cast<std::size_t>(std::min<std::uint64_t>(chunk.size(), left))), 250ms);
                 if (!got && got.error().code == ErrorCode::TimedOut && Clock::now() - heard < 60s) continue;
                 heard = Clock::now();
-                if (!got || got.value() == 0 || !out.value().write_at(at, std::span<const std::uint8_t>(chunk).first(got.value()))) break;
+                if (!got || got.value() == 0 || (key && !Vault::crypt(*key, at, std::span(chunk).first(got.value())))
+                    || !out.value().write_at(at, std::span<const std::uint8_t>(chunk).first(got.value()))) break;
                 at += got.value();
                 left -= got.value();
             }
@@ -555,7 +567,7 @@ bool Node::serve_file(Stream& stream, HttpReader& reader, const HttpHead& reques
     std::vector<std::uint8_t> chunk(256 * 1024);
     for (std::uint64_t at = from; at <= last;) {
         const auto part = std::span(chunk).first(static_cast<std::size_t>(std::min<std::uint64_t>(chunk.size(), last - at + 1)));
-        if (!in.value().read_at(at, part) || !stream.write(std::span<const std::uint8_t>(part), 60s)) return false;
+        if (!in.value().read_at(at, part) || (key && !Vault::crypt(*key, at, part)) || !stream.write(std::span<const std::uint8_t>(part), 60s)) return false;
         at += part.size();
     }
     return true;
@@ -649,7 +661,7 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
                         for (const auto& [conv, call] : calls_) if (store_.member(conv, client->user)) calls.push(call_json(conv));
                         const bool owner = store_.user(client->user)->owner;
                         Json h = Json::map({{"t", "hello"}, {"me", client->user}, {"peer", client->id}, {"owner", owner && local}, {"version", devlink::kProductVersion},
-                            {"print", fingerprint()}, {"calls", calls}, {"d", sync}});
+                            {"print", fingerprint()}, {"calls", calls}, {"d", sync}, {"device", client->device.substr(0, 16)}});
                         if (owner && local) {
                             h.set("shares", shares_json());
                             if (!start_note_.empty()) h.set("note", start_note_);
@@ -723,7 +735,7 @@ Json Node::handle(Client& client, const Json& r) {
     if (op == "post") {
         Store::Draft d;
         d.conversation = conv; d.client_id = r["cid"].text(); d.kind = r["kind"].text(); d.text = r["text"].text();
-        d.reply = r["reply"].id(); d.file = r["file"].id(); d.meta = r["meta"];
+        d.reply = r["reply"].id(); d.file = r["file"].id(); d.meta = r["meta"]; d.device = client.device.substr(0, 16);
         auto id = store_.post(me, std::move(d));
         if (!id) return error_json(id.error());
         return Json::map({{"ok", true}, {"msg", id.value()}});
@@ -745,7 +757,35 @@ Json Node::handle(Client& client, const Json& r) {
         for (const auto& [user, m] : c->members) if (user != me && store_.user(user)->blocked.count(me) == 0) push_user(user, Json::map({{"t", "typing"}, {"conv", conv}, {"user", me}}));
         return Json::map({{"ok", true}});
     }
-    if (op == "edit") return outcome(store_.edit(me, r["msg"].id(), r["text"].text()));
+    if (op == "edit") return outcome(store_.edit(me, r["msg"].id(), r["text"].text(), client.device.substr(0, 16)));
+    if (op == "pin") return outcome(store_.pin(me, r["msg"].id(), r["on"].truthy()));
+    if (op == "place") return outcome(store_.place(me, conv, r["pin"].truthy(), r["archive"].truthy()));
+    if (op == "save") return outcome(store_.save(me, r["msg"].id(), r["on"].truthy()));
+    if (op == "saved") return Json::map({{"ok", true}, {"msgs", store_.saved(me)}});
+    if (op == "conf") return outcome(store_.configure(me, conv, r));
+    if (op == "vote") {
+        std::vector<int> picked;
+        for (const auto& o : r["opts"].items()) { if (picked.size() > kMaxPollOptions) break; picked.push_back(static_cast<int>(o.integer(-1))); }
+        return outcome(store_.vote(me, r["msg"].id(), picked));
+    }
+    if (op == "poll.close") return outcome(store_.close_poll(me, r["msg"].id()));
+    if (op == "forward") {
+        const auto cid = r["cid"].text();
+        if (cid.empty() || cid.size() > 40 || r["convs"].items().empty() || r["convs"].items().size() > 10) return error_json("Choisis de 1 à 10 conversations.");
+        Json sent = Json::list();
+        for (const auto& c : r["convs"].items()) {
+            auto id = store_.forward(me, r["msg"].id(), c.id(), std::string(cid) + ":" + std::to_string(c.id()));
+            if (!id) return error_json(id.error());
+            sent.push(id.value());
+        }
+        return Json::map({{"ok", true}, {"msgs", sent}});
+    }
+    if (op == "secret") {
+        auto id = store_.open_secret(me, r["user"].id(), client.device.substr(0, 16), r["key"].text());
+        if (!id) return error_json(id.error());
+        return Json::map({{"ok", true}, {"conv", id.value()}});
+    }
+    if (op == "secret.accept") return outcome(store_.accept_secret(me, conv, client.device.substr(0, 16), r["key"].text()));
     if (op == "delete") return outcome(store_.erase(me, r["msg"].id()));
     if (op == "react") return outcome(store_.react(me, r["msg"].id(), r["emoji"].text(), r["on"].truthy()));
     if (op == "history") return Json::map({{"ok", true}, {"msgs", store_.history(me, conv, r["before"].id(), 50)}});
@@ -815,7 +855,7 @@ Json Node::handle(Client& client, const Json& r) {
     if (op == "device" || op == "invite") {
         // « device » : le même compte sur un autre appareil. « invite » : une nouvelle personne.
         const bool device = op == "device";
-        if (!device && !store_.user(me)->owner) return error_json("Seule la personne qui a installé LDEVLINK237 peut inviter.");
+        if (!device && !store_.user(me)->owner) return error_json("Seule la personne qui a installé DEVSKY peut inviter.");
         if (lan_port_.value == 0) return error_json("Aucun réseau local détecté. Connecte cet ordinateur au Wi-Fi ou à un partage de connexion, puis réessaie dans quelques secondes.");
         const auto now = Clock::now();
         std::erase_if(invites_, [&](const auto& i) { return i.second.until < now; });
@@ -888,7 +928,7 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
     {
         std::lock_guard lock(mutex_);
         const User* u = store_.user(me);
-        if (!u->owner || u->removed) return error_json("Réservé à la personne qui a installé LDEVLINK237.");
+        if (!u->owner || u->removed) return error_json("Réservé à la personne qui a installé DEVSKY.");
     }
     const auto push_shares = [this, me] { push_user(me, Json::map({{"t", "shares"}, {"list", shares_json()}})); };
     const auto port_of = [&](std::string_view key) { const auto v = r[key].integer(); return v > 0 && v < 65536 ? static_cast<std::uint16_t>(v) : std::uint16_t{0}; };
@@ -1006,7 +1046,8 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         std::lock_guard lock(mutex_);
         const auto d = store_.disk();
         return Json::map({{"ok", true}, {"journal", d.journal}, {"files", d.files}, {"free", d.free}, {"data", transfer::path_to_utf8(config_.data)}, {"downloads", transfer::path_to_utf8(config_.downloads)},
-            {"port", local_port_.value}, {"lan", lan_url()}, {"note", lan_note_}, {"restored", start_note_}, {"backup", backup_json()}, {"open", static_cast<bool>(config_.open_folder)}, {"online", devlink::kOnlineEnabled}});
+            {"port", local_port_.value}, {"lan", lan_url()}, {"note", lan_note_}, {"restored", start_note_}, {"backup", backup_json()}, {"open", static_cast<bool>(config_.open_folder)}, {"online", devlink::kOnlineEnabled},
+            {"vault", store_.protection()}});
     }
     if (op == "own.clean") { std::lock_guard lock(mutex_); return Json::map({{"ok", true}, {"freed", store_.clean()}}); }
     if (op == "own.open") { // deux dossiers connus, jamais un chemin venu de la page.

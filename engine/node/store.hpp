@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/store.hpp — la messagerie elle-même, sans réseau.
+// DEVSKY — engine/node/store.hpp — la messagerie elle-même, sans réseau.
 //
 // Tout changement est un ÉVÉNEMENT : validé, écrit dans le journal, puis appliqué.
 // Au démarrage, relire le journal reconstruit l'état. Une coupure de courant ne
@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -21,6 +22,7 @@
 
 #include "../core/result.hpp"
 #include "json.hpp"
+#include "vault.hpp"
 
 namespace plpt::node {
 
@@ -39,6 +41,10 @@ inline constexpr std::size_t kMaxStatuses = 30;       // par personne, en même 
 inline constexpr std::uint64_t kMaxStatusPhoto = std::uint64_t{4} << 20;
 inline constexpr std::int64_t kStatusMs = 24LL * 3600 * 1000;
 inline constexpr std::size_t kMaxPhotoBytes = 40000; // une photo de profil arrive dans un seul message.
+inline constexpr std::size_t kMaxPins = 20;           // messages épinglés par conversation.
+inline constexpr std::size_t kMaxSaved = 1000;        // messages enregistrés par personne.
+inline constexpr std::size_t kMaxPollOptions = 10;
+inline constexpr std::int64_t kMinTtlMs = 5000, kMaxTtlMs = 31LL * 24 * 3600 * 1000; // messages éphémères.
 
 struct Device {              // un appareil connecté au compte.
     std::string name;        // « Chrome sur Android », déduit du navigateur.
@@ -56,16 +62,26 @@ struct User {
     std::uint64_t photo = 0; // pièce jointe sans conversation.
     std::map<std::string, Device> tokens;  // SHA-256 hexadécimal du jeton -> appareil.
     std::set<UserId> blocked;
+    std::set<MessageId> saved; // « Messages enregistrés » : visibles de cette personne seule.
     std::uint64_t rev = 0;
 };
 
-struct Membership { bool admin = false; MessageId from = 0; MessageId read = 0; bool muted = false; };
+struct Membership {
+    bool admin = false; MessageId from = 0; MessageId read = 0; bool muted = false;
+    bool pinned = false, archived = false; // rangement personnel de la liste.
+    std::string key, device;               // conversation secrète : clé publique et appareil de ce membre.
+};
 
 struct Conversation {
     ConversationId id = 0;
     bool group = false;
     std::string title;       // vide pour une discussion à deux.
     std::map<UserId, Membership> members;
+    bool secret = false;     // chiffrée de bout en bout entre deux appareils : le nœud ne lit rien.
+    bool locked = false;     // groupe d'annonces : seuls les administrateurs écrivent.
+    std::string about;       // description du groupe.
+    std::int64_t ttl = 0;    // messages éphémères : durée de vie en millisecondes, 0 = jamais.
+    std::vector<MessageId> pins;
     std::uint64_t rev = 0;
     std::vector<MessageId> messages;
 };
@@ -83,6 +99,8 @@ struct Message {
     std::int64_t at = 0, edited = 0;
     bool deleted = false;
     std::map<std::string, std::set<UserId>> reactions;
+    std::map<UserId, std::vector<int>> votes; // sondage : choix de chaque personne.
+    std::int64_t ttl = 0;                      // effacé à at + ttl.
     std::uint64_t rev = 0;
 };
 
@@ -93,6 +111,7 @@ struct Attachment {
     UserId owner = 0;
     ConversationId conversation = 0;
     bool complete = false;
+    std::uint64_t base = 0;  // fichier transféré : mêmes octets que la pièce `base`, sans copie.
 };
 
 // Un statut : un texte ou une photo, visible 24 heures. Son public est fixé à l'envoi.
@@ -141,6 +160,9 @@ public:
     Result<void> set_hidden(UserId user, bool hidden);
     Result<void> set_muted(UserId user, ConversationId id, bool muted);
     Result<void> set_blocked(UserId user, UserId other, bool blocked);
+    Result<void> place(UserId user, ConversationId id, bool pinned, bool archived); // épingler, archiver.
+    Result<void> save(UserId user, MessageId id, bool on);
+    Json saved(UserId user) const;
     const User* user(UserId id) const;
     UserId owner() const;
 
@@ -149,19 +171,31 @@ public:
     Result<ConversationId> create_group(UserId creator, std::string_view title, const std::vector<UserId>& members);
     Result<void> rename_group(UserId actor, ConversationId id, std::string_view title);
     Result<void> set_member(UserId actor, ConversationId id, UserId member, bool present, bool admin);
+    // Groupe : description, annonces, éphémères. À deux : éphémères seulement.
+    Result<void> configure(UserId actor, ConversationId id, const Json& settings);
+    // Conversation secrète : ouverte par un appareil, acceptée par un appareil de l'autre.
+    Result<ConversationId> open_secret(UserId a, UserId b, std::string_view device, std::string_view key);
+    Result<void> accept_secret(UserId user, ConversationId id, std::string_view device, std::string_view key);
     bool member(ConversationId id, UserId user) const;
     const Conversation* conversation(ConversationId id) const;
 
     // --- messages ---
-    struct Draft { ConversationId conversation = 0; std::string client_id, kind, text; MessageId reply = 0; std::uint64_t file = 0; Json meta; };
+    struct Draft { ConversationId conversation = 0; std::string client_id, kind, text; MessageId reply = 0; std::uint64_t file = 0; Json meta; std::string device; UserId forwarded = 0; };
     Result<MessageId> post(UserId sender, Draft draft);
     // Messages fabriqués par le nœud lui-même (partage, appel, information).
     Result<MessageId> post_system(UserId sender, ConversationId conversation, std::string_view kind, std::string_view text, Json meta);
     Result<void> set_meta(MessageId id, Json meta);
-    Result<void> edit(UserId actor, MessageId id, std::string_view text);
+    Result<void> edit(UserId actor, MessageId id, std::string_view text, std::string_view device = {});
     Result<void> erase(UserId actor, MessageId id);
     Result<void> react(UserId actor, MessageId id, std::string_view emoji, bool on);
     Result<void> mark_read(UserId user, ConversationId conversation, MessageId upto);
+    Result<void> pin(UserId actor, MessageId id, bool on);
+    Result<void> vote(UserId actor, MessageId id, const std::vector<int>& options);
+    Result<void> close_poll(UserId actor, MessageId id);
+    Result<MessageId> forward(UserId actor, MessageId id, ConversationId to, std::string_view client_id);
+    // Messages éphémères échus : effacés pour tout le monde. Rend leur nombre.
+    std::size_t expire_messages();
+    std::int64_t next_expiry() const { return timers_.empty() ? 0 : timers_.begin()->first; }
     const Message* message(MessageId id) const;
     // Au démarrage : messages d'un type dont les métadonnées portent « on ».
     std::vector<MessageId> live(std::string_view kind) const;
@@ -180,6 +214,9 @@ public:
     Result<void> complete_file(UserId owner, std::uint64_t id);
     const Attachment* file(std::uint64_t id) const;
     std::filesystem::path file_path(std::uint64_t id) const;
+    // Clé de chiffrement des octets de ce fichier sur le disque ; vide = en clair (ancien fichier).
+    std::optional<FileKey> file_key(std::uint64_t id) const;
+    std::string_view protection() const { return vault_.protection(); }
     bool can_read_file(UserId user, const Attachment& file) const;
     // « Données et stockage » : ce que cette personne peut voir, rien de plus.
     Json files(UserId user, std::string_view kind, bool mine, MessageId before, std::size_t count) const;
@@ -191,7 +228,7 @@ public:
 
     // --- sauvegarde ---
     // Le journal est en ajout seul : ses `journal` premiers octets ne changeront plus.
-    struct Snapshot { std::uint64_t journal = 0; std::map<std::uint64_t, std::uint64_t> files; }; // fichier -> taille.
+    struct Snapshot { std::uint64_t journal = 0; std::map<std::uint64_t, std::uint64_t> files; Vault vault; }; // fichier -> taille ; clé à copier.
     Snapshot snapshot() const;
     struct Summary { std::string owner; std::size_t people = 0, messages = 0, missing = 0; std::int64_t last = 0; };
     static Result<Summary> inspect(const std::filesystem::path& folder); // lecture seule.
@@ -211,10 +248,16 @@ public:
 private:
     Result<void> commit(const Json& event, bool durable = true);
     bool apply(const Json& event);
-    std::uint64_t replay(const std::filesystem::path& journal); // rend la longueur utile.
+    // Lecture du journal : ce qui a été vu, pour chiffrer un ancien journal en clair.
+    struct Replay { std::size_t clear = 0, locked = 0; bool keep = false; std::vector<std::string> kept; };
+    std::uint64_t replay(const std::filesystem::path& journal, Replay* seen = nullptr); // rend la longueur utile.
     std::set<std::uint64_t> used_files() const;
     bool can_see_status(UserId viewer, const Status& status) const;
     Result<void> check_post(UserId sender, const Draft& draft) const;
+    Result<void> check_secret(UserId sender, const Conversation& c, std::string_view device) const;
+    std::uint64_t physical(std::uint64_t id) const;
+    void release(std::uint64_t file);  // efface les octets si plus aucun message ne les porte.
+    Result<void> encrypt_old_files();
     std::function<std::int64_t()> clock_;
     std::filesystem::path folder_;
     struct Journal;
@@ -231,6 +274,8 @@ private:
     std::map<std::pair<UserId, std::string>, MessageId> client_ids_;
     std::map<std::uint64_t, Attachment> files_;
     std::map<std::uint64_t, Status> statuses_;
+    std::set<std::pair<std::int64_t, MessageId>> timers_; // messages éphémères, par échéance.
+    Vault vault_;
 };
 
 } // namespace plpt::node

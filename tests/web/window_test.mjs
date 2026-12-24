@@ -1,6 +1,6 @@
-// LDEVLINK237 — tests/web/window_test.mjs — l'application Windows, de l'ouverture à l'arrêt.
+// DEVSKY — tests/web/window_test.mjs — l'application Windows, de l'ouverture à l'arrêt.
 //
-//   node tests/web/window_test.mjs <ldevlink237-app.exe> [dossier de captures]
+//   node tests/web/window_test.mjs <DEVSKY.exe> [dossier de captures]
 //
 // WebView2 accepte ses options de débogage par une variable d'environnement prévue
 // par Microsoft : l'application n'a donc aucune porte dérobée pour les essais.

@@ -1,10 +1,11 @@
-// LDEVLINK237 — app/node/main.cpp — un seul programme : la messagerie locale, et
-// l'envoi direct de fichiers depuis le terminal.
+// DEVSKY — app/node/main.cpp — le mode terminal : la messagerie locale, et
+// l'envoi direct de fichiers depuis le terminal. Sous Windows, il fait partie du
+// seul programme DEVSKY.exe (voir app/window/main.cpp) ; ailleurs, c'est `devsky`.
 //
-//   ldevlink237                       ouvre la messagerie de cet ordinateur
-//   ldevlink237 recevoir [dossier]    prépare une réception et affiche le ticket
-//   ldevlink237 envoyer <ticket> <fichier ou dossier>…
-//   ldevlink237 relais                relaie des envois (réseau local seulement, pour l'instant)
+//   devsky --terminal            ouvre la messagerie de cet ordinateur (Windows : sans fenêtre)
+//   devsky recevoir [dossier]    prépare une réception et affiche le ticket
+//   devsky envoyer <ticket> <fichier ou dossier>…
+//   devsky relais                relaie des envois (réseau local seulement, pour l'instant)
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -71,12 +72,18 @@ fs::path home() {
     return environment("HOME");
 #endif
 }
+// Le dossier d'avant le changement de nom (LDEVLINK237) est repris tel quel.
+fs::path adopt(const fs::path& fresh, const fs::path& old) {
+    std::error_code ec;
+    if (!fs::exists(fresh, ec) && fs::is_directory(old, ec)) fs::rename(old, fresh, ec);
+    return fresh;
+}
 fs::path data_folder() {
 #ifdef _WIN32
-    return environment("LOCALAPPDATA") / "LDEVLINK237";
+    return adopt(environment("LOCALAPPDATA") / "DEVSKY", environment("LOCALAPPDATA") / "LDEVLINK237");
 #else
-    const fs::path base = environment("XDG_DATA_HOME");
-    return (base.empty() ? home() / ".local" / "share" : base) / "ldevlink237";
+    const fs::path base = environment("XDG_DATA_HOME"), root = base.empty() ? home() / ".local" / "share" : base;
+    return adopt(root / "devsky", root / "ldevlink237");
 #endif
 }
 
@@ -123,12 +130,13 @@ void show(const transfer::Progress& p) {
 
 int help() {
     std::printf(
-        "LDEVLINK237 %.*s\n\n"
-        "  ldevlink237                          ouvrir la messagerie de cet ordinateur\n"
-        "  ldevlink237 recevoir [dossier]       préparer une réception et afficher un ticket\n"
-        "  ldevlink237 envoyer <ticket> <...>   envoyer des fichiers ou des dossiers\n"
-        "  ldevlink237 relais                   relayer des envois (mode en ligne verrouillé : réseau local)\n"
-        "  ldevlink237 version\n\n"
+        "DEVSKY %.*s\n\n"
+        "  devsky                          ouvrir la messagerie (Windows : dans sa fenêtre)\n"
+        "  devsky --terminal               ouvrir la messagerie depuis ce terminal, sans fenêtre\n"
+        "  devsky recevoir [dossier]       préparer une réception et afficher un ticket\n"
+        "  devsky envoyer <ticket> <...>   envoyer des fichiers ou des dossiers\n"
+        "  devsky relais                   relayer des envois (mode en ligne verrouillé : réseau local)\n"
+        "  devsky version\n\n"
         "Options de la messagerie\n"
         "  --donnees <dossier>    où garder les messages (défaut : dossier de l'utilisateur)\n"
         "  --port <n>             port local (défaut 23700 ; réseau : le suivant)\n"
@@ -159,7 +167,7 @@ int serve(const Options& o) {
     config.data = o.data.empty() ? data_folder() : o.data;
     const fs::path downloads = home() / "Downloads";
     std::error_code ec;
-    config.downloads = o.data.empty() ? (fs::is_directory(downloads, ec) ? downloads : home()) / "LDEVLINK237" : o.data / "recus";
+    config.downloads = o.data.empty() ? (fs::is_directory(downloads, ec) ? downloads : home()) / "DEVSKY" : o.data / "recus";
     config.lan = o.address;
     config.local_port = Port{static_cast<std::uint16_t>(o.port)};
     config.lan_port = Port{static_cast<std::uint16_t>(o.port ? o.port + 1 : 0)};
@@ -178,7 +186,7 @@ int serve(const Options& o) {
     node::Node node(config);
     if (auto started = node.start(); !started) return fail(started.error().message);
     const std::string link = node.owner_link();
-    std::printf("LDEVLINK237 est ouvert.\n\n  Sur cet ordinateur : %s\n", link.c_str());
+    std::printf("DEVSKY est ouvert.\n\n  Sur cet ordinateur : %s\n", link.c_str());
     if (const auto origin = node.lan_origin(); !origin.empty()) std::printf("  Sur le réseau      : %s\n  Empreinte          : %s\n", origin.c_str(), node.fingerprint().c_str());
     else std::printf("  Réseau local       : %s\n", node.lan_note().c_str());
     if (!node.start_note().empty()) std::printf("  Sauvegarde         : %s\n", node.start_note().c_str());
@@ -209,7 +217,7 @@ int receive(const Options& o) {
     transfer::Receiver receiver(config);
     auto ticket = receiver.start();
     if (!ticket) return fail(ticket.error().message);
-    std::printf("En attente dans : %s\n\nSur l'autre ordinateur :\n\n  ldevlink237 envoyer %s <fichier>\n\n", to_utf8(config.folder).c_str(), ticket.value().text().c_str());
+    std::printf("En attente dans : %s\n\nSur l'autre ordinateur :\n\n  devsky envoyer %s <fichier>\n\n", to_utf8(config.folder).c_str(), ticket.value().text().c_str());
     std::fflush(stdout);
     bool finished = false;
     while (!quit && !(finished = receiver.wait_finished(200ms))) if (const auto s = receiver.status(); s.progress.moved_bytes) show(s.progress);
@@ -269,6 +277,7 @@ int run(const std::vector<std::string>& args) {
             if (a == "--help" || a == "-h" || a == "aide" || a == "help") return help();
             else if (a == "--version" || a == "version") { std::printf("%.*s %.*s\n", static_cast<int>(devlink::kProductName.size()), devlink::kProductName.data(), static_cast<int>(devlink::kProductVersion.size()), devlink::kProductVersion.data()); return 0; }
             else if (a == "--sans-navigateur") o.browser = false;
+            else if (a == "--terminal") {} // Windows : choisit ce mode plutôt que la fenêtre.
             else if (a == "--economie") o.economy = true;
             else if (a == "--oui") o.yes = true;
             else if (a == "--donnees" && more) o.data = from_utf8(args[++i]);
@@ -279,7 +288,7 @@ int run(const std::vector<std::string>& args) {
             else if (a == "--limite" && more) o.limit = std::stod(args[++i]);
             else if (a == "--adresse" && more) { auto ip = IpAddress::parse(args[++i]); if (!ip) return fail(ip.error().message); o.address = ip.value(); }
             else if (a == "--relais" && more) { const std::string& where = args[++i]; const auto colon = where.rfind(':'); if (colon == std::string::npos) return fail("relais attendu : ip:port"); auto ip = IpAddress::parse(where.substr(0, colon)); const auto n = std::stoul(where.substr(colon + 1)); if (!ip || n == 0 || n > 65535) return fail("relais attendu : ip:port"); o.relay = ip.value(); o.relay_port = Port{static_cast<std::uint16_t>(n)}; }
-            else if (a.starts_with("--")) return fail("option inconnue ou incomplète : " + a + " (voir « ldevlink237 aide »)");
+            else if (a.starts_with("--")) return fail("option inconnue ou incomplète : " + a + " (voir « devsky aide »)");
             else o.words.push_back(a);
         } catch (const std::exception&) { return fail("valeur incorrecte pour " + a); }
     }
@@ -289,23 +298,26 @@ int run(const std::vector<std::string>& args) {
     if (verb == "recevoir" || verb == "receive") return receive(o);
     if (verb == "envoyer" || verb == "send") return send(o);
     if (verb == "relais") return relay(o);
-    return fail("commande inconnue : " + verb + " (voir « ldevlink237 aide »)");
+    return fail("commande inconnue : " + verb + " (voir « devsky aide »)");
 }
 } // namespace
 
-int main(int argc, char** argv) {
-    std::vector<std::string> args;
 #ifdef _WIN32
-    (void)argc; (void)argv;
+int devsky_terminal() { // appelé par DEVSKY.exe (app/window/main.cpp).
+    std::vector<std::string> args;
     SetConsoleOutputCP(CP_UTF8);
     int count = 0;
     if (LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count)) { for (int i = 1; i < count; ++i) args.push_back(narrow(wide[i])); LocalFree(wide); }
     SetConsoleCtrlHandler(on_console, TRUE);
+    return run(args);
+}
 #else
+int main(int argc, char** argv) {
+    std::vector<std::string> args;
     args.assign(argv + 1, argv + argc);
     std::signal(SIGINT, on_signal);
     std::signal(SIGTERM, on_signal);
     std::signal(SIGPIPE, SIG_IGN);
-#endif
     return run(args);
 }
+#endif

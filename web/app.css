@@ -1,4 +1,4 @@
-/* LDEVLINK237 — brun, cuivre, crème. Polices du système : rien à télécharger. */
+/* DEVSKY — brun, cuivre, crème. Polices du système : rien à télécharger. */
 :root{color-scheme:light;
  --bg:#f3efec;--panel:#fff;--ink:#1c1210;--soft:#6e5a50;--line:#e5dcd6;--hover:#f8f2ee;--pick:#f8e6db;
  --mine:#f6dfd0;--brand:#965936;--brand-h:#7d4729;--on:#fff;--link:#8a4d2b;--ok:#1b7350;--bad:#a3262a;--bad-bg:#fbe9e8;--field:#f3efec;
@@ -315,3 +315,25 @@ summary::before{content:"";width:8px;height:8px;border-right:2px solid;border-bo
 .st-dots{display:flex;flex-wrap:wrap;gap:4px;justify-content:space-between}.st-dots button{width:44px;height:44px;border-radius:50%;border:8px solid var(--panel);box-shadow:none}.st-dots [aria-checked=true]{border-width:5px;outline:2.5px solid var(--ink);outline-offset:-3px}
 @media (hover:hover){.stories button:hover{background:var(--hover)}.st .ib:hover{background:#3a2b24}.st-reply .go:hover{background:#e09d6e}}
 @media (max-width:760px){.st-side{display:none}.st-mid{grid-template-columns:minmax(0,1fr)}.st-stage{border-radius:0}}
+/* Mise en forme, transferts, sondages, épingles, secret */
+.bub b{font-weight:650}.bub code{font:.88em "Cascadia Code",ui-monospace,Consolas,monospace;background:color-mix(in srgb,var(--ink) 9%,transparent);padding:1px 5px;border-radius:6px}
+.bq{display:block;border-left:3px solid var(--brand);padding:1px 0 1px 10px;margin:2px 0;color:var(--soft)}
+.spoil{background:var(--soft);color:transparent;border-radius:4px;cursor:pointer;transition:color .2s,background .2s}.spoil.show{background:color-mix(in srgb,var(--ink) 9%,transparent);color:inherit;cursor:text}
+.at.me{background:var(--pick);border-radius:5px;padding:0 3px}
+.fwd{display:flex;align-items:center;gap:5px;font-size:.82rem;color:var(--link);font-style:italic;margin-bottom:2px}.fwd svg,.bub .meta svg{width:14px;height:14px}
+.poll{display:grid;gap:7px;min-width:min(280px,64vw);padding:2px 0}.poll small{color:var(--soft);font-size:.82rem}
+.poll .opt{--p:0%;display:flex;align-items:center;gap:8px;min-height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--line);text-align:left;background:linear-gradient(90deg,var(--pick) var(--p),transparent var(--p))}
+.poll .opt[aria-pressed=true]{border-color:var(--brand)}.poll .opt svg{width:18px;height:18px;color:var(--link)}.poll .l{flex:1}.poll .v{font-variant-numeric:tabular-nums;font-size:.86rem;color:var(--soft)}
+.lnk{color:var(--link);font-weight:600;font-size:.9rem;justify-self:start;min-height:32px}
+.pinbar{display:flex;align-items:center;gap:4px;padding:2px 8px 2px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.pinbar>button:first-child{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:46px;text-align:left}.pinbar>button>span{min-width:0;display:grid;font-size:.88rem}.pinbar b{color:var(--link);font-size:.82rem}.pinbar svg{width:18px;height:18px;color:var(--link)}
+.gatebox{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 12px calc(10px + var(--safe));padding:12px 16px;border-radius:14px;background:var(--pick)}.gatebox p{flex:1;min-width:180px;font-size:.94rem}.gatebox>svg{color:var(--link)}
+.sep{align-self:stretch;display:flex;align-items:center;gap:10px;color:var(--link);font-size:.82rem;font-weight:600;margin:10px 0 4px}.sep::before,.sep::after{content:"";flex:1;border-top:1px solid var(--brand);opacity:.5}
+.lk svg,.head .t b svg{width:16px;height:16px;color:var(--ok);vertical-align:-2px;margin-right:4px}.row .n .lk{flex:none}
+.row .pn svg{color:var(--soft)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:4px}.grid button{height:48px;font-size:1.6rem;border-radius:12px}
+@media (hover:hover){.grid button:hover,.emo button:hover{background:var(--hover)}}
+.pick{display:grid;max-height:min(46vh,360px);overflow-y:auto;margin:0 -8px}.pick .tick{padding:6px 8px;border-radius:12px}
+.fp{font-size:2rem;text-align:center;letter-spacing:.12em;line-height:1.5}
+.about{color:var(--soft);white-space:pre-wrap}
+.emo .ib{width:48px;height:48px}

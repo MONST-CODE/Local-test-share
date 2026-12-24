@@ -1,4 +1,4 @@
-// LDEVLINK237 — web/theme.js — thème et taille du texte, appliqués avant le premier
+// DEVSKY — web/theme.js — thème et taille du texte, appliqués avant le premier
 // affichage : chargé en tête de page, sans attendre l'application.
 (() => {
   const system = matchMedia('(prefers-color-scheme:dark)'), root = document.documentElement;

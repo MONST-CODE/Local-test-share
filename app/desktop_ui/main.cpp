@@ -1,4 +1,4 @@
-// LDEVLINK237 — app/desktop_ui/main.cpp
+// DEVSKY — app/desktop_ui/main.cpp
 // Poste de commande desktop natif : SDL3 + Dear ImGui.
 //
 // Contrat d'architecture (mandat §12) : l'interface ne possède AUCUN état de
@@ -339,9 +339,9 @@ struct AppState {
     std::vector<std::string> guest_errors;
 
     // Formulaires hote
-    char session_name[64] = "Session LDEVLINK237";
+    char session_name[64] = "Session DEVSKY";
     char host_name[64] = "hote";
-    char bind_address[64] = "";      // vide = LDEVLINK237 choisit (LAN reel sinon boucle locale)
+    char bind_address[64] = "";      // vide = DEVSKY choisit (LAN reel sinon boucle locale)
     char allowed_origins[256] = "";  // allowlist du navigateur distant
     char entry_url[256] = "";        // vide = premiere origine autorisee
     int max_participants = static_cast<int>(plpt::share::kDefaultShareGuests);
@@ -386,12 +386,12 @@ std::string history_file_for(const char* session_name) {
     namespace fs = std::filesystem;
     fs::path base;
 #ifdef _WIN32
-    if (const char* local = std::getenv("LOCALAPPDATA"); local && *local) base = fs::path(local) / "LDEVLINK237";
+    if (const char* local = std::getenv("LOCALAPPDATA"); local && *local) base = fs::path(local) / "DEVSKY";
 #else
-    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) base = fs::path(xdg) / "ldevlink237";
-    else if (const char* home = std::getenv("HOME"); home && *home) base = fs::path(home) / ".local" / "share" / "ldevlink237";
+    if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) base = fs::path(xdg) / "devsky";
+    else if (const char* home = std::getenv("HOME"); home && *home) base = fs::path(home) / ".local" / "share" / "devsky";
 #endif
-    if (base.empty()) base = fs::temp_directory_path() / "LDEVLINK237";
+    if (base.empty()) base = fs::temp_directory_path() / "DEVSKY";
     auto slug = plpt::net::normalize_channel_name(session_name ? session_name : "");
     const std::string name = slug ? slug.value() : std::string("session");
     const auto u8 = (base / "historique").u8string() + u8"/" + std::u8string(name.begin(), name.end()) + u8".ldh";
@@ -981,12 +981,12 @@ void render_share_setup(AppState& state) {
         text_section_title("1. Parametres de session");
         ImGui::InputText("Nom de la session", state.session_name, sizeof(state.session_name));
         ImGui::InputText("Nom de l'hote", state.host_name, sizeof(state.host_name));
-        ImGui::InputText("Adresse d'ecoute (vide = LDEVLINK237 choisit)", state.bind_address, sizeof(state.bind_address));
+        ImGui::InputText("Adresse d'ecoute (vide = DEVSKY choisit)", state.bind_address, sizeof(state.bind_address));
         text_disabled_label("Jamais toutes les interfaces par defaut : une interface privee LAN "
                             "reellement presente, sinon la boucle locale, avec la raison affichee.");
         ImGui::SliderInt("Capacite cible d'invites", &state.max_participants, 1,
             static_cast<int>(plpt::share::kMaxShareGuests));
-        text_disabled_label("Admission adaptative : LDEVLINK237 suspend les nouvelles arrivees si un flux media est reellement sature.");
+        text_disabled_label("Admission adaptative : DEVSKY suspend les nouvelles arrivees si un flux media est reellement sature.");
         ImGui::Checkbox("Exiger l'approbation explicite de chaque invite", &state.approval_required);
         ImGui::Checkbox("Conserver l'historique des salons sur ce poste", &state.keep_history);
         {
@@ -1030,7 +1030,7 @@ void render_share_setup(AppState& state) {
             state.allowed_origins, sizeof(state.allowed_origins));
         text_disabled_label("Allowlist stricte : file:, javascript:, data:, les redirections et les "
                             "hotes:ports non listes sont refuses ; le navigateur ne sort que par la garde "
-                            "reseau LDEVLINK237 (aucun autre port local, ni base de donnees, ni Docker).");
+                            "reseau DEVSKY (aucun autre port local, ni base de donnees, ni Docker).");
         ImGui::InputText("URL d'entree (vide = premiere origine)", state.entry_url, sizeof(state.entry_url));
 
         ImGui::Spacing();
@@ -3021,7 +3021,7 @@ int main(int argc, char** argv) {
         ImGui::SetNextWindowSize(ImVec2(static_cast<float>(width), static_cast<float>(height)));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-        ImGui::Begin("##LDEVLINK237Root", nullptr,
+        ImGui::Begin("##DEVSKYRoot", nullptr,
             ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
         ImGui::PopStyleVar(2);

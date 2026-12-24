@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/node/http.cpp
+// DEVSKY — engine/node/http.cpp
 #include "http.hpp"
 
 #ifdef _WIN32
@@ -174,7 +174,7 @@ Result<std::shared_ptr<TlsIdentity>> TlsIdentity::load_or_create(const fs::path&
         s.x509_set_pubkey(pair.cert, pair.key);
         void* name = s.x509_subject(pair.cert);
         constexpr int kUtf8 = 0x1000;
-        s.name_add(name, "CN", kUtf8, reinterpret_cast<const unsigned char*>("LDEVLINK237 local"), -1, -1, 0);
+        s.name_add(name, "CN", kUtf8, reinterpret_cast<const unsigned char*>("DEVSKY local"), -1, -1, 0);
         s.x509_set_issuer(pair.cert, name);
         std::string san = "DNS:localhost";
         for (const auto& address : addresses) san += ",IP:" + address;

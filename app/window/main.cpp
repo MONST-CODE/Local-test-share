@@ -1,6 +1,6 @@
-// LDEVLINK237 — app/window/main.cpp — l'application Windows.
+// DEVSKY — app/window/main.cpp — l'application Windows.
 //
-// Le même nœud et la même interface que `ldevlink237`, dans une vraie fenêtre :
+// Le même nœud et la même interface que `devsky`, dans une vraie fenêtre :
 // pas de terminal, pas d'onglet. La fermer la range près de l'horloge, pour que les
 // proches restent joignables ; « Quitter » arrête tout. WebView2 (le moteur d'Edge,
 // fourni avec Windows) dessine les pages. S'il manque, le navigateur prend le relais.
@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -34,7 +35,7 @@ namespace fs = std::filesystem;
 using namespace plpt;
 
 namespace {
-constexpr wchar_t kClass[] = L"LDEVLINK237.Fenetre";
+constexpr wchar_t kClass[] = L"DEVSKY.Fenetre";
 constexpr UINT kTray = WM_APP + 1, kShow = WM_APP + 2, kQuit = WM_APP + 3;
 constexpr UINT kMenuOpen = 1, kMenuQuit = 2;
 constexpr COLORREF kDark = RGB(0x21, 0x18, 0x15), kLight = RGB(0xff, 0xff, 0xff);
@@ -156,7 +157,7 @@ struct App {
         tray.uVersion = NOTIFYICON_VERSION_4;
         Shell_NotifyIconW(NIM_SETVERSION, &tray);
     }
-    std::wstring tip() const { return unread > 0 ? L"LDEVLINK237, " + std::to_wstring(unread) + (unread > 1 ? L" messages non lus" : L" message non lu") : std::wstring(L"LDEVLINK237"); }
+    std::wstring tip() const { return unread > 0 ? L"DEVSKY, " + std::to_wstring(unread) + (unread > 1 ? L" messages non lus" : L" message non lu") : std::wstring(L"DEVSKY"); }
     void balloon(const std::wstring& head, const std::wstring& body) {
         NOTIFYICONDATAW n = tray;
         n.uFlags = NIF_INFO | NIF_SHOWTIP;
@@ -167,7 +168,7 @@ struct App {
     }
     void menu(int x, int y) {
         HMENU m = CreatePopupMenu();
-        AppendMenuW(m, MF_STRING, kMenuOpen, L"Ouvrir LDEVLINK237");
+        AppendMenuW(m, MF_STRING, kMenuOpen, L"Ouvrir DEVSKY");
         AppendMenuW(m, MF_SEPARATOR, 0, nullptr);
         AppendMenuW(m, MF_STRING, kMenuQuit, L"Quitter (le groupe sera hors ligne)");
         SetMenuDefaultItem(m, kMenuOpen, FALSE);
@@ -234,11 +235,11 @@ struct App {
             unread = m["n"].integer();
             put(tray.szTip, tip());
             Shell_NotifyIconW(NIM_MODIFY, &tray);
-            SetWindowTextW(hwnd, unread > 0 ? (L"(" + std::to_wstring(unread) + L") LDEVLINK237").c_str() : L"LDEVLINK237");
+            SetWindowTextW(hwnd, unread > 0 ? (L"(" + std::to_wstring(unread) + L") DEVSKY").c_str() : L"DEVSKY");
         } else if (t == "home") home();
     }
 
-    void use_browser() { browser = true; ShowWindow(hwnd, SW_HIDE); home(); balloon(L"LDEVLINK237 est ouvert dans ton navigateur", L"Pour une vraie fenêtre, installe « Microsoft Edge WebView2 Runtime ». Pour arrêter : clic droit sur cette icône, puis Quitter."); }
+    void use_browser() { browser = true; ShowWindow(hwnd, SW_HIDE); home(); balloon(L"DEVSKY est ouvert dans ton navigateur", L"Pour une vraie fenêtre, installe « Microsoft Edge WebView2 Runtime ». Pour arrêter : clic droit sur cette icône, puis Quitter."); }
 
 #ifdef LDV_WEBVIEW
     // Sur certaines machines, WebView2 ouvre parfois la page sans `chrome.webview` : les
@@ -292,7 +293,7 @@ struct App {
             s->put_IsBuiltInErrorPageEnabled(FALSE);
             ComPtr<ICoreWebView2Settings2> s2;
             LPWSTR agent = nullptr;
-            if (query(s, IID_ICoreWebView2Settings2, s2) && SUCCEEDED(s2->get_UserAgent(&agent))) s2->put_UserAgent((take(agent) + L" LDEVLINK237").c_str());
+            if (query(s, IID_ICoreWebView2Settings2, s2) && SUCCEEDED(s2->get_UserAgent(&agent))) s2->put_UserAgent((take(agent) + L" DEVSKY").c_str());
             ComPtr<ICoreWebView2Settings3> s3;
             if (query(s, IID_ICoreWebView2Settings3, s3)) s3->put_AreBrowserAcceleratorKeysEnabled(FALSE); // Ctrl+R ou Ctrl+P n'ont pas de sens ici.
         }
@@ -373,7 +374,7 @@ LRESULT CALLBACK window(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     case WM_CLOSE:
         app->remember();
         ShowWindow(hwnd, SW_HIDE);
-        if (app->first && !app->told) { app->told = true; app->conversation = 0; app->balloon(L"LDEVLINK237 reste ouvert", L"Tes proches peuvent toujours t'écrire. Pour l'arrêter : clic droit sur cette icône, puis Quitter."); }
+        if (app->first && !app->told) { app->told = true; app->conversation = 0; app->balloon(L"DEVSKY reste ouvert", L"Tes proches peuvent toujours t'écrire. Pour l'arrêter : clic droit sur cette icône, puis Quitter."); }
         return 0;
     case kTray:
         switch (LOWORD(l)) {
@@ -411,10 +412,40 @@ LRESULT CALLBACK window(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
     return DefWindowProcW(hwnd, message, w, l);
 }
 
-int refuse(const std::wstring& text) { MessageBoxW(nullptr, text.c_str(), L"LDEVLINK237", MB_OK | MB_ICONWARNING); return 1; }
+int refuse(const std::wstring& text) { MessageBoxW(nullptr, text.c_str(), L"DEVSKY", MB_OK | MB_ICONWARNING); return 1; }
+// Seules ces options gardent la fenêtre. Toute autre (« recevoir », « version »,
+// « --terminal », « --sans-navigateur »…) choisit le mode terminal.
+bool window_wanted() {
+    int count = 0;
+    LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (args == nullptr) return true;
+    bool window = true;
+    for (int i = 1; i < count && window; ++i) {
+        const std::wstring a = args[i];
+        if (a == L"--donnees" || a == L"--port" || a == L"--web" || a == L"--adresse") ++i;
+        else if (a != L"--cache" && a != L"--fermer") window = false;
+    }
+    LocalFree(args);
+    return window;
+}
+
+// Mode terminal depuis un programme fenêtré : on reprend la console qui l'a lancé
+// (cmd, PowerShell), ou les tuyaux d'un programme qui l'a démarré.
+void use_console() {
+    const HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    if (out != nullptr && out != INVALID_HANDLE_VALUE && GetFileType(out) != FILE_TYPE_UNKNOWN) return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS) && !AllocConsole()) return;
+    FILE* f = nullptr;
+    (void)freopen_s(&f, "CONOUT$", "w", stdout);
+    (void)freopen_s(&f, "CONOUT$", "w", stderr);
+    (void)freopen_s(&f, "CONIN$", "r", stdin);
+}
 } // namespace
 
+int devsky_terminal(); // app/node/main.cpp
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    if (!window_wanted()) { use_console(); return devsky_terminal(); }
     node::NodeConfig config;
     fs::path data;
     unsigned port = 23700;
@@ -434,12 +465,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         LocalFree(args);
     }
     const bool own = !data.empty();
-    if (!own) data = environment(L"LOCALAPPDATA") / L"LDEVLINK237";
     std::error_code ec;
+    if (!own) { // le dossier d'avant le changement de nom (LDEVLINK237) est repris tel quel.
+        data = environment(L"LOCALAPPDATA") / L"DEVSKY";
+        if (const fs::path old = environment(L"LOCALAPPDATA") / L"LDEVLINK237"; !fs::exists(data, ec) && fs::is_directory(old, ec)) fs::rename(old, data, ec);
+    }
     data = fs::absolute(data, ec);
     const fs::path home = environment(L"USERPROFILE"), downloads = home / L"Downloads";
     config.data = data;
-    config.downloads = own ? data / L"recus" : (fs::is_directory(downloads, ec) ? downloads : home) / L"LDEVLINK237";
+    config.downloads = own ? data / L"recus" : (fs::is_directory(downloads, ec) ? downloads : home) / L"DEVSKY";
     config.local_port = Port{static_cast<std::uint16_t>(port > 65534 ? 23700 : port)};
     config.lan_port = Port{static_cast<std::uint16_t>(config.local_port.value ? config.local_port.value + 1 : 0)};
     config.open_folder = [](const fs::path& folder) { open_outside(folder.wstring()); };
@@ -459,7 +493,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         PostMessageW(other, quit ? kQuit : kShow, 0, 0);
         return 0;
     }
-    SetCurrentProcessExplicitAppUserModelID(L"MONSTCODE.LDEVLINK237");
+    SetCurrentProcessExplicitAppUserModelID(L"MONSTCODE.DEVSKY");
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return refuse(L"Windows n'a pas pu démarrer l'application.");
 
     App self;
@@ -477,7 +511,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     c.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(1), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_SHARED));
     c.lpszClassName = name.c_str();
     if (RegisterClassExW(&c) == 0) return refuse(L"Windows n'a pas pu créer la fenêtre.");
-    self.hwnd = CreateWindowExW(0, name.c_str(), L"LDEVLINK237", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1180, 780, nullptr, nullptr, instance, nullptr);
+    self.hwnd = CreateWindowExW(0, name.c_str(), L"DEVSKY", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, CW_USEDEFAULT, CW_USEDEFAULT, 1180, 780, nullptr, nullptr, instance, nullptr);
     if (self.hwnd == nullptr) return refuse(L"Windows n'a pas pu créer la fenêtre.");
     app = &self;
     self.taskbar = RegisterWindowMessageW(L"TaskbarCreated");

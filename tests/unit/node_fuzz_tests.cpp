@@ -1,4 +1,4 @@
-// LDEVLINK237 — tests/unit/node_fuzz_tests.cpp — entrées abîmées au hasard.
+// DEVSKY — tests/unit/node_fuzz_tests.cpp — entrées abîmées au hasard.
 //
 // Chaque lecteur d'octets venus du réseau ou du disque reçoit des milliers de
 // variantes cassées d'une entrée valide. Rien ne doit planter, boucler ni accepter

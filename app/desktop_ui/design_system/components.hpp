@@ -1,6 +1,6 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/design_system/components.hpp
-// Composants d'interface standardisés LDEVLINK237 (§5.2).
+// DEVSKY — app/desktop_ui/design_system/components.hpp
+// Composants d'interface standardisés DEVSKY (§5.2).
 #include <imgui.h>
 #include <string_view>
 #include "icons.hpp"
@@ -94,7 +94,7 @@ inline void metric_card(const char* id, const char* title, std::size_t count, co
     card_end();
 }
 
-// Bouton d'action primaire (Cuivre / Accent principal LDEVLINK237)
+// Bouton d'action primaire (Cuivre / Accent principal DEVSKY)
 inline bool button_primary(const char* label, const ImVec2& size = ImVec2(0, 0)) {
     const auto& c = theme_colors();
     const auto& s = theme_spacing();

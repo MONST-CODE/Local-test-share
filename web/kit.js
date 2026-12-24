@@ -1,4 +1,4 @@
-// LDEVLINK237 — web/kit.js — petits outils : éléments, icônes, dates, code coloré, QR.
+// DEVSKY — web/kit.js — petits outils : éléments, icônes, dates, code coloré, QR.
 // Règle : aucun texte venu d'une personne n'est jamais interprété comme du HTML.
 export const h = (tag, props, ...kids) => {
   const [name, ...cls] = tag.split('.');
@@ -35,7 +35,9 @@ const I = {
   smile: 'M12 20.500a8.500 8.500 0 1 0 0-17 8.500 8.500 0 0 0 0 17ZM8.500 14a4.300 4.300 0 0 0 7 0M9 9.500v.01M15 9.500v.01', reply: 'M9.500 6 4 11.500 9.500 17M4 11.500h10a6 6 0 0 1 6 6V19', edit: 'M4.500 19.500l1-4L16 5a2.100 2.100 0 0 1 3 3L8.500 18.500l-4 1ZM14 7l3 3',
   bin: 'M4.500 7h15M9.500 7V4.500h5V7M6.500 7l1 12.500h9l1-12.500M10 11v5M14 11v5', people: 'M9 11.500a3.500 3.500 0 1 0 0-7 3.500 3.500 0 0 0 0 7ZM2.500 19.500a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.400M18 14a6.500 6.500 0 0 1 3.500 5.500', gear: 'M4 7h9m5 0h2M4 17h2m5 0h9M15.500 9.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5ZM8.500 19.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5Z',
   lock: 'M6.500 10.500h11A1.500 1.500 0 0 1 19 12v7a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 5 19v-7a1.500 1.500 0 0 1 1.500-1.500ZM8 10.500V8a4 4 0 0 1 8 0v2.500', flag: 'M5.500 21V4M5.500 4.500h12l-2.500 4 2.500 4h-12', hang: 'M3.500 14.500c4.500-5 12.500-5 17 0l-2 2.500-4-1.500v-2.300a9 9 0 0 0-5 0v2.300L5.500 17l-2-2.500Z',
-  open: 'M13.500 4.500h6v6M19.500 4.500 11 13M17.500 14v4a1.500 1.500 0 0 1-1.500 1.500H6A1.500 1.500 0 0 1 4.500 18V8A1.500 1.500 0 0 1 6 6.500h4', net: 'M3.500 9.500a12.500 12.500 0 0 1 17 0M6.500 13a8 8 0 0 1 11 0M9.500 16.300a3.800 3.800 0 0 1 5 0M12 19.500v.01M4 4l16 16', shrink: 'M5 12h14', bolt: 'M13 3 5.500 13.500H11L10 21l8-11h-5.500L13 3Z', mail: 'M4.500 6h15v12h-15zM4.500 7l7.500 6 7.500-6', image: 'M5 4.500h14v15H5zM5 16l4.500-4.500 5 5L17 14l2 2M15 9v.01'
+  open: 'M13.500 4.500h6v6M19.500 4.500 11 13M17.500 14v4a1.500 1.500 0 0 1-1.500 1.500H6A1.500 1.500 0 0 1 4.500 18V8A1.500 1.500 0 0 1 6 6.500h4', net: 'M3.500 9.500a12.500 12.500 0 0 1 17 0M6.500 13a8 8 0 0 1 11 0M9.500 16.300a3.800 3.800 0 0 1 5 0M12 19.500v.01M4 4l16 16', shrink: 'M5 12h14', bolt: 'M13 3 5.500 13.500H11L10 21l8-11h-5.500L13 3Z', mail: 'M4.500 6h15v12h-15zM4.500 7l7.500 6 7.500-6', image: 'M5 4.500h14v15H5zM5 16l4.500-4.500 5 5L17 14l2 2M15 9v.01',
+  pin: 'M9 3.500h6M10 3.500v5.500L6.500 13h11L14 9V3.500M12 13v7.500', fwd: 'M14.500 6 20 11.500 14.500 17M20 11.500H10a6 6 0 0 0-6 6V19', star: 'm12 3.500 2.600 5.400 5.900.8-4.300 4.100 1 5.900L12 16.900l-5.200 2.800 1-5.900-4.300-4.100 5.900-.8L12 3.500Z',
+  timer: 'M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 9v4l2.500 1.500M9.500 2.500h5', poll: 'M5 20V11M12 20V4M19 20v-6', box: 'M3.500 5h17v4h-17zM5 9v10.500h14V9M10 13h4', shield: 'M12 3 5 6v5.500c0 4.400 3 8 7 9.500 4-1.500 7-5.100 7-9.500V6l-7-3ZM9 12l2 2 4-4'
 };
 export const flip = (label, note, on, set, off) => { const c = h('input', { type: 'checkbox', role: 'switch', checked: on, disabled: !!off, onchange: () => set(c.checked, c) }); return h('label.sw', null, h('span.g', null, label, note && h('small', null, note)), c); };
 export const icon = n => svg('0 0 24 24', I[n]);
@@ -76,16 +78,36 @@ export const dialog = (title, ...body) => {
 };
 
 // Liens et mentions, construits en nœuds de texte. Seuls http et https deviennent cliquables.
-export const rich = (text, names) => {
+const links = (text, names, self) => {
   const out = []; let last = 0;
   for (const m of text.matchAll(/https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]]|@[\p{L}\d_.-]+/gu)) {
-    const isLink = m[0][0] !== '@';
-    if (!isLink && !names.has(m[0].slice(1).toLowerCase())) continue;
-    out.push(text.slice(last, m.index), isLink ? h('a', { href: m[0], target: '_blank', rel: 'noopener noreferrer' }, m[0]) : h('span.at', null, m[0]));
+    const isLink = m[0][0] !== '@', who = m[0].slice(1).toLowerCase();
+    if (!isLink && !names.has(who)) continue;
+    out.push(text.slice(last, m.index), isLink ? h('a', { href: m[0], target: '_blank', rel: 'noopener noreferrer' }, m[0]) : h('span.at', { class: who === self ? 'me' : '' }, m[0]));
     last = m.index + m[0].length;
   }
   out.push(text.slice(last)); return out;
 };
+// Mise en forme des messageries connues : **gras**, __italique__, ~~barré~~, `code`,
+// ||texte caché|| et « > » en début de ligne pour une citation. Jamais de HTML.
+const FMT = /\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|~~([^~\n]+?)~~|\|\|([^|\n]+?)\|\||`([^`\n]+?)`/g;
+const inline = (text, names, self) => {
+  const out = []; let last = 0, L = t => links(t, names, self);
+  for (const m of text.matchAll(FMT)) {
+    const [, b, i, s, sp, c] = m;
+    out.push(...L(text.slice(last, m.index)), b ? h('b', null, L(b)) : i ? h('i', null, L(i)) : s ? h('s', null, L(s)) : c ? h('code', null, c)
+      : h('span.spoil', { tabIndex: 0, role: 'button', 'aria-label': 'Texte caché : toucher pour le voir', onclick: e => { e.stopPropagation(); e.currentTarget.classList.add('show'); e.currentTarget.removeAttribute('aria-label'); } }, sp));
+    last = m.index + m[0].length;
+  }
+  out.push(...L(text.slice(last))); return out;
+};
+export const rich = (text, names, self) => {
+  const out = [], lines = text.split('\n'); let quote = [];
+  const shut = () => { if (quote.length) out.push(h('span.bq', null, inline(quote.join('\n'), names, self))); quote = []; };
+  lines.forEach((l, i) => { if (/^>\s?/.test(l)) quote.push(l.replace(/^>\s?/, '')); else { shut(); out.push(...inline(l, names, self), i < lines.length - 1 ? '\n' : ''); } });
+  shut(); return out;
+};
+export const plain = text => text.replace(/^>\s?/gm, '').replace(FMT, (_, b, i, s, sp, c) => b || i || s || c || '▒▒▒');
 
 const WORDS = new Set('abstract and as assert async await auto bool boolean break case catch char class const constexpr continue def default del delete do double elif else end enum except export extends extern false final finally float fn for from func function go if implements import in include inline instanceof int interface is lambda let long match mut namespace new nil none not null operator or override package pass private protected pub public raise return select self short signed sizeof static string struct super switch template then this throw throws trait true try type typedef typeof undefined union unsigned use using var virtual void volatile where while with yield'.split(' '));
 export const paint = code => {

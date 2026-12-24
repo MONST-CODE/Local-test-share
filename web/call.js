@@ -1,4 +1,4 @@
-// LDEVLINK237 — web/call.js — appels et réunions en direct entre navigateurs.
+// DEVSKY — web/call.js — appels et réunions en direct entre navigateurs.
 // Chaque appareil envoie son image à chacun des autres (8 au plus). La voix passe
 // d'abord : quand le débit baisse, l'image perd des images par seconde, puis de la
 // définition ; un écran partagé garde sa netteté, car on doit pouvoir lire le code.
@@ -9,7 +9,7 @@ export class Call {
   constructor(link, conv, title, who, onEnd) { Object.assign(this, { link, conv, title, who, onEnd, peers: new Map(), began: Date.now(), mic: true, local: new MediaStream() }); }
 
   async start(video) {
-    if (!navigator.mediaDevices) return 'Ce navigateur bloque le micro. Ouvre LDEVLINK237 avec l’adresse https de l’invitation.';
+    if (!navigator.mediaDevices) return 'Ce navigateur bloque le micro. Ouvre DEVSKY avec l’adresse https de l’invitation.';
     try { this.local = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: video && { width: 640, height: 480, frameRate: 20 } }); }
     catch (e) {
       if (e.name === 'NotFoundError' && !video) this.mic = false; // pas de micro : on peut au moins écouter.

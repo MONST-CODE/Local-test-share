@@ -30,6 +30,7 @@ Décisions techniques complémentaires :
 - [ADR-019 — Signalements d'anomalie et messages privés vers l'hôte (protocole 1.5)](ADR-019-signalements-et-messages-prives-protocole-1-5.md)
 - [ADR-020 — Conversations permanentes, partages temporaires (modifie ADR-008)](ADR-020-conversations-permanentes.md)
 - [ADR-021 — Nœud local, interface web, envoi direct et mode en ligne verrouillé](ADR-021-noeud-local-et-envoi-direct.md)
+- [ADR-022 — Chiffrement sur le disque, conversations secrètes et fonctions de messagerie](ADR-022-chiffrement-et-fonctions-de-messagerie.md)
 
 Décidé par ADR-016 : le transport sécurisé des sessions réelles est TLS 1.3 à
 PSK externe (pile OpenSSL 3 chargée à l'exécution : système sous Linux, DLL UCRT64

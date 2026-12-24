@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/design_system/typography.hpp
+// DEVSKY — app/desktop_ui/design_system/typography.hpp
 // Hiérarchie typographique RÉELLE (mandat §17) : une famille vectorielle chargée
 // depuis le disque (police embarquée OFL si présente, sinon police système du
 // contexte Windows/Linux), rasterisée aux tailles exactes de la hiérarchie,

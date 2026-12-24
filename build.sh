@@ -72,7 +72,7 @@ banner() {
     else
         printf '  %s%sD E V L I N K%s\n' "$C_B3" "$C_BOLD" "$C0" >&3
     fi
-    printf '\n  %s%sLDEVLINK237 %s%s  %s%s%s  %sbuild Linux x64%s  %s%s%s  %sclang++%s\n' "$C_CREAM" "$C_BOLD" "${PRODUCT_VERSION:-?}" "$C0" \
+    printf '\n  %s%sDEVSKY %s%s  %s%s%s  %sbuild Linux x64%s  %s%s%s  %sclang++%s\n' "$C_CREAM" "$C_BOLD" "${PRODUCT_VERSION:-?}" "$C0" \
         "$C_DIM" "$G_DOT" "$C0" "$C_MUTED" "$C0" "$C_DIM" "$G_DOT" "$C0" "$C_MUTED" "$C0" >&3
     if [[ $ACTION != help ]]; then
         printf '  %sOpération%s  %s%s%s   %s%s%s   %sJournal%s  %s%s%s\n' "$C_MUTED" "$C0" "$C_CREAM" "$OP_TEXT" "$C0" \
@@ -360,12 +360,12 @@ NET_SOURCES=(engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server
 # Meme liste que build.bat (BROWSER_SOURCES) : le poste de commande lie le partage
 # d'application (engine/share) sous Linux aussi, meme si le rendu WebView2 y est
 # declare indisponible a l'execution.
-# Messagerie locale (nœud web) et envoi direct : lies au programme ldevlink237.
+# Messagerie locale (nœud web) et envoi direct : lies au programme devsky.
 TRANSFER_SOURCES=(engine/transfer/safe_path.cpp engine/transfer/random_file.cpp
     engine/transfer/relay.cpp engine/transfer/transfer.cpp)
 NODE_SOURCES=(engine/node/json.cpp engine/node/store.cpp engine/node/backup.cpp engine/node/http.cpp
     engine/node/gateway.cpp engine/node/local_services.cpp engine/node/node.cpp
-    engine/node/web_assets.cpp)
+    engine/node/vault.cpp engine/node/web_assets.cpp)
 BROWSER_SOURCES=(engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp
     engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp
     engine/share/media_wire.cpp engine/share/share_host.cpp engine/share/share_guest.cpp)
@@ -388,6 +388,7 @@ HEADERS=(
     engine/node/local_services.hpp
     engine/node/node.hpp
     engine/node/store.hpp
+    engine/node/vault.hpp
     engine/share/view_mapping.hpp
     engine/share/share_policy.hpp
     engine/share/media_wire.hpp
@@ -680,7 +681,7 @@ build_project() {
     say "Compilation started: $MODE, clean deterministic objects (no cache)"
     COMMON_OBJECTS=(); MODEL_OBJECTS=(); NET_OBJECTS=(); GUI_OBJECTS=()
     BROWSER_OBJECTS=(); UI_OBJECTS=(); NODE_OBJECTS=()
-    step 'Compilation du moteur LDEVLINK237'
+    step 'Compilation du moteur DEVSKY'
     UNIT_TOTAL=${#CORE_SOURCES[@]}
     if (( ! CORE_ONLY )) || (( tests )); then
         UNIT_TOTAL=$(( UNIT_TOTAL + ${#MODEL_SOURCES[@]} + ${#NET_SOURCES[@]} + ${#BROWSER_SOURCES[@]} + ${#TRANSFER_SOURCES[@]} + ${#NODE_SOURCES[@]} ))
@@ -718,8 +719,8 @@ build_project() {
     if (( ! CORE_ONLY )) || (( tests )); then
         UNIT_TOTAL=6
         compile_cpp app/node/main.cpp "$DIR/objects/node.o"
-        link_cpp "$BIN/ldevlink237" "${COMMON_OBJECTS[@]}" "${MODEL_OBJECTS[@]}" "${NET_OBJECTS[@]}" "${NODE_OBJECTS[@]}" "$DIR/objects/node.o"
-        cli_built+=" $G_DOT ldevlink237"
+        link_cpp "$BIN/devsky" "${COMMON_OBJECTS[@]}" "${MODEL_OBJECTS[@]}" "${NET_OBJECTS[@]}" "${NODE_OBJECTS[@]}" "$DIR/objects/node.o"
+        cli_built+=" $G_DOT devsky"
     fi
     step_done "$cli_built"
     step 'Compilation de SDL3 depuis ses sources épinglées'
@@ -847,7 +848,7 @@ tests() {
     expect transfer 0 ' 0 failures' "$BIN/transfer_tests"
     expect node-store 0 ' 0 failures' "$BIN/node_store_tests"
     expect node-fuzz 0 ' 0 failures' "$BIN/node_fuzz_tests"
-    expect node-version 0 'LDEVLINK237' "$BIN/ldevlink237" version
+    expect node-version 0 'DEVSKY' "$BIN/devsky" version
     expect demo-service 0 'SAME_HOST_INTEGRATION PASS' python3 tests/integration/demo_service_test.py "$BIN/devlink-demo-service"
     expect cli-help 0 'no probes, no server, no sharing' "$BIN/devlink-monitor" --help
     expect cli-version 0 'no sharing' "$BIN/devlink-monitor" --version
@@ -956,7 +957,7 @@ package() {
     fresh "$stage"; mkdir -p "$stage/DevLink/bin" "$stage/DevLink/docs/reports" "$stage/DevLink/licenses"
     run cp packaging/README.md "$stage/DevLink/README.md"
     run cp docs/reports/BUILD_DEPENDENCIES.md "$stage/DevLink/docs/reports/"
-    run cp "$BIN/devlink-monitor" "$BIN/devlink-desktop" "$BIN/devlink-demo-service" "$BIN/ldevlink237" "$BIN/libSDL3.so.0" "$stage/DevLink/bin/"
+    run cp "$BIN/devlink-monitor" "$BIN/devlink-desktop" "$BIN/devlink-demo-service" "$BIN/devsky" "$BIN/libSDL3.so.0" "$stage/DevLink/bin/"
     run cp docs/BUILD.md docs/SECURITY.md docs/QUICKSTART.md "$stage/DevLink/docs/"
     run cp third_party/DEPENDENCIES.md "$stage/DevLink/docs/"
     run cp third_party/licenses/SDL3.txt third_party/licenses/ImGui.txt third_party/licenses/Bundled-notices.txt "$stage/DevLink/licenses/"

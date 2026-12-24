@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/node/web_assets.cpp — interface embarquée dans l'exécutable :
+// DEVSKY — engine/node/web_assets.cpp — interface embarquée dans l'exécutable :
 // un seul fichier à copier, rien à installer à côté. Les chemins de .incbin sont
 // relatifs à la racine du dépôt, d'où les scripts de construction compilent.
 #include "node.hpp"
@@ -24,6 +24,9 @@ LDV_EMBED(theme, "web/theme.js")
 LDV_EMBED(settings, "web/settings.js")
 LDV_EMBED(status, "web/status.js")
 LDV_EMBED(call, "web/call.js")
+LDV_EMBED(more, "web/more.js")
+LDV_EMBED(menus, "web/menus.js")
+LDV_EMBED(secret, "web/secret.js")
 LDV_EMBED(icon, "web/icon.svg")
 LDV_EMBED(manifest, "web/app.webmanifest")
 
@@ -39,6 +42,9 @@ std::span<const WebAsset> web_assets() {
         {"/kit.js", "text/javascript; charset=utf-8", span_of(ldv_kit, ldv_kit_end)},
         {"/net.js", "text/javascript; charset=utf-8", span_of(ldv_netjs, ldv_netjs_end)},
         {"/call.js", "text/javascript; charset=utf-8", span_of(ldv_call, ldv_call_end)},
+        {"/more.js", "text/javascript; charset=utf-8", span_of(ldv_more, ldv_more_end)},
+        {"/menus.js", "text/javascript; charset=utf-8", span_of(ldv_menus, ldv_menus_end)},
+        {"/secret.js", "text/javascript; charset=utf-8", span_of(ldv_secret, ldv_secret_end)},
         {"/theme.js", "text/javascript; charset=utf-8", span_of(ldv_theme, ldv_theme_end)},
         {"/settings.js", "text/javascript; charset=utf-8", span_of(ldv_settings, ldv_settings_end)},
         {"/status.js", "text/javascript; charset=utf-8", span_of(ldv_status, ldv_status_end)},

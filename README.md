@@ -1,4 +1,4 @@
-# LDEVLINK237 — poste desktop local (préversion de développement)
+# DEVSKY — poste desktop local (préversion de développement)
 
 > Anciennement **DevLink**. Les exécutables gardent leur nom `devlink-*` pour la compatibilité.
 
@@ -20,9 +20,9 @@ une application web locale. L'objectif est de ne pas transférer le dépôt sour
 ne pas exposer le bureau ou le système de fichiers de l'hôte. Les objectifs produit
 ne sont pas à confondre avec les fonctions qualifiées dans l'état actuel.
 
-## Nouveau : la messagerie locale `ldevlink237`
+## Nouveau : la messagerie locale `devsky`
 
-L'application Windows `ldevlink237-app` ouvre une messagerie à deux volets, Messages et
+L'application Windows `DEVSKY` ouvre une messagerie à deux volets, Messages et
 Code, utilisable depuis un téléphone du même réseau sans rien installer. Tout est expliqué dans
 [`docs/realisation/`](docs/realisation/README.md), limites comprises.
 

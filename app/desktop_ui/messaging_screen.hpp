@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/messaging_screen.hpp
+// DEVSKY — app/desktop_ui/messaging_screen.hpp
 // Messagerie de groupe entre développeurs, dans l'esprit de Discord :
 //   colonne 1 : salons textuels (#général, #frontend…) avec non-lus et mentions,
 //               messages privés, carte « vous » ;
@@ -503,7 +503,7 @@ inline void render_sidebar(UiState& ui, const Model& m, const Actions& a) {
     ImGui::TextColored(c.text_primary, "%s", m.session_name.empty() ? "Session" : m.session_name.c_str());
     ImGui::PopFont();
     ImGui::PushFont(current_fonts().small ? current_fonts().small : ImGui::GetFont());
-    ImGui::TextColored(c.text_disabled, "LDEVLINK237 \xC2\xB7 %zu membre%s", m.members.size(), m.members.size() > 1 ? "s" : "");
+    ImGui::TextColored(c.text_disabled, "DEVSKY \xC2\xB7 %zu membre%s", m.members.size(), m.members.size() > 1 ? "s" : "");
     if (!m.history_note.empty()) {
         ImGui::TextColored(c.text_disabled, "\xE2\x8C\x9B historique");
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", m.history_note.c_str());

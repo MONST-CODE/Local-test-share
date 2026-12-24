@@ -1,4 +1,4 @@
-// LDEVLINK237 — tests/web/client.mjs — client minimal du nœud, pour les essais.
+// DEVSKY — tests/web/client.mjs — client minimal du nœud, pour les essais.
 // Aucune dépendance : Node.js 22 ou plus. Les certificats sont auto-signés.
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 process.removeAllListeners('warning');

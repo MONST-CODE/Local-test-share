@@ -1,8 +1,8 @@
-// LDEVLINK237 — app/demo_service/main.cpp — service local de démonstration.
+// DEVSKY — app/demo_service/main.cpp — service local de démonstration.
 // Rôle : donner au proxy un amont RÉEL à ponter, pour qualifier le partage de
 // bout en bout. HTTP/1.1 minimal + WebSocket RFC 6455 (poignée de main, écho de
 // trames texte, ping/pong, fermeture). Il n'écoute que sur loopback : seule la
-// passerelle LDEVLINK237, avec son jeton, le rend joignable depuis le LAN.
+// passerelle DEVSKY, avec son jeton, le rend joignable depuis le LAN.
 //
 // Usage :
 //   devlink-demo-service [--port <num>] [--host <adresse>] [--quiet] [--once] [--run-id <16 hex>]
@@ -62,7 +62,7 @@ void log_line(const std::string& text) {
 constexpr std::string_view kDefaultCsp = "default-src 'self'; img-src 'self'; script-src 'self'; style-src 'self'; "
     "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 // The qualification fixture deliberately lets the PAGE try to reach other
-// origins (connect/img/frame '*'): the test must prove that LDEVLINK237's Browser
+// origins (connect/img/frame '*'): the test must prove that DEVSKY's Browser
 // Worker blocks them by itself, not that the page's own CSP did.
 constexpr std::string_view kFixtureCsp = "default-src 'self'; script-src 'self'; style-src 'self'; "
     "img-src * data:; connect-src *; frame-src *; object-src 'none'; base-uri 'none'";
@@ -83,10 +83,10 @@ std::string http_response(std::uint16_t status, std::string_view reason, std::st
 std::string index_page() {
     return R"HTML(<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>LDEVLINK237 — application web locale de démonstration</title><link rel="stylesheet" href="/assets/app.css"></head><body><main>
-<img src="/assets/demo-mark.svg" alt="Repère visuel LDEVLINK237">
+<title>DEVSKY — application web locale de démonstration</title><link rel="stylesheet" href="/assets/app.css"></head><body><main>
+<img src="/assets/demo-mark.svg" alt="Repère visuel DEVSKY">
 <h1>Application web locale</h1>
-<p id="recognizable">Page de démonstration servie par le processus hôte LDEVLINK237.</p>
+<p id="recognizable">Page de démonstration servie par le processus hôte DEVSKY.</p>
 <p>État serveur : <strong id="counter">chargement…</strong></p>
 <button id="increment" type="button">Incrémenter le compteur côté hôte</button>
 <form id="feedback"><label for="value">Message de test (2 à 48 caractères)</label><br>
@@ -135,7 +135,7 @@ std::string fixture_page() {
         const bool one = (nibble >> (3 - bit % 4)) & 1;
         band += one ? "<i class=\"b1\"></i>" : "<i class=\"b0\"></i>";
     }
-    return "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>LDEVLINK237 fixture " + g_run_id +
+    return "<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><title>DEVSKY fixture " + g_run_id +
         "</title><link rel=\"stylesheet\" href=\"/fixture.css\"></head><body data-run=\"" + g_run_id + "\">"
         "<div id=\"band\">" + band + "</div><div id=\"square\" class=\"c0\"></div>"
         "<button id=\"hit\" type=\"button\">Cliquer ici</button><input id=\"field\" autocomplete=\"off\" spellcheck=\"false\">"
@@ -168,9 +168,9 @@ window.devlinkFixture=()=>JSON.stringify({run:document.body.dataset.run,clicks,k
 }
 
 std::string details_page() {
-    return R"HTML(<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Détails — LDEVLINK237</title></head>
+    return R"HTML(<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Détails — DEVSKY</title></head>
 <body><h1>Page détails de l’application locale</h1><p>Cette route est servie par le même serveur hôte.</p>
-<p>Ressource de test : <img src="/assets/demo-mark.svg" alt="Repère LDEVLINK237" width="64" height="64"></p>
+<p>Ressource de test : <img src="/assets/demo-mark.svg" alt="Repère DEVSKY" width="64" height="64"></p>
 <a href="/">Retour à l’application</a></body></html>)HTML";
 }
 

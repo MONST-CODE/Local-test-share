@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/transfer/transfer.hpp — envoi de fichiers et de dossiers
+// DEVSKY — engine/transfer/transfer.hpp — envoi de fichiers et de dossiers
 // de machine à machine.
 //
 // Principe : le destinataire ouvre une réception et obtient un TICKET
@@ -70,7 +70,7 @@ struct Progress {
 };
 
 struct SendOptions {
-    std::string sender_name = "LDEVLINK237";
+    std::string sender_name = "DEVSKY";
     unsigned streams = 4;
     bool economy = false;                  // petits blocs, un seul flux : réseau mobile.
     std::uint64_t bytes_per_second = 0;    // 0 = sans limite.

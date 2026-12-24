@@ -1,4 +1,4 @@
-// LDEVLINK237 — engine/node/backup.cpp
+// DEVSKY — engine/node/backup.cpp
 #include "backup.hpp"
 
 #include <algorithm>
@@ -14,7 +14,7 @@ namespace fs = std::filesystem;
 using transfer::RandomFile;
 namespace {
 
-constexpr const char* kFolder = "LDEVLINK237-sauvegarde";
+constexpr const char* kFolder = "DEVSKY-sauvegarde", *kOldFolder = "LDEVLINK237-sauvegarde";
 constexpr const char* kMarker = "a-restaurer.txt";
 constexpr std::size_t kChunk = 1 << 20;
 
@@ -70,12 +70,22 @@ std::string beginning(const fs::path& journal) {
     return b.empty() ? std::string() : a + "\n" + b;
 }
 
-std::uint64_t file_id(const fs::path& path) { // « 12.bin » -> 12 ; autre nom -> 0.
+std::uint64_t file_id(const fs::path& path) { // « 12.lfe » (chiffré) ou « 12.bin » -> 12 ; autre nom -> 0.
     const std::string name = transfer::path_to_utf8(path.filename());
     std::uint64_t id = 0;
     const auto [end, bad] = std::from_chars(name.data(), name.data() + name.size(), id);
-    return bad == std::errc{} && std::string_view(end, static_cast<std::size_t>(name.data() + name.size() - end)) == ".bin" ? id : 0;
+    const std::string_view rest(end, static_cast<std::size_t>(name.data() + name.size() - end));
+    return bad == std::errc{} && (rest == ".lfe" || rest == ".bin") ? id : 0;
 }
+
+// Nom du fichier tel qu'il est rangé dans les données : chiffré depuis ADR-022.
+std::string stored_name(const fs::path& data, std::uint64_t id) {
+    std::error_code ec;
+    const std::string sealed = std::to_string(id) + ".lfe";
+    return fs::exists(data / "fichiers" / sealed, ec) ? sealed : std::to_string(id) + ".bin";
+}
+
+constexpr const char* kKey = "cle.ldv";
 
 constexpr const char* kIdentity[] = {"certificat.der", "cle-privee.der"};
 
@@ -96,7 +106,9 @@ Result<void> copy_identity(const fs::path& from, const fs::path& to, const std::
 
 fs::path backup_home(const fs::path& chosen) {
     const fs::path clean = chosen.has_filename() ? chosen : chosen.parent_path();
-    return clean.filename() == kFolder ? clean : chosen / kFolder;
+    if (clean.filename() == kFolder || clean.filename() == kOldFolder) return clean;
+    std::error_code ec; // sauvegarde faite avant le changement de nom : on continue dedans.
+    return !fs::exists(chosen / kFolder, ec) && fs::is_directory(chosen / kOldFolder, ec) ? chosen / kOldFolder : chosen / kFolder;
 }
 
 Result<void> check_backup_place(const fs::path& data, const fs::path& chosen) {
@@ -129,7 +141,7 @@ Result<BackupDone> write_backup(const fs::path& data, const Store::Snapshot& wha
     std::vector<std::pair<std::uint64_t, std::uint64_t>> todo;
     std::uint64_t need = what.journal;
     for (const auto& [id, size] : what.files) {
-        const std::string name = std::to_string(id) + ".bin";
+        const std::string name = stored_name(data, id);
         if (const auto there = fs::file_size(files / name, ec); !ec && there == size) { ++out.files; continue; }
         if (const auto here = fs::file_size(data / "fichiers" / name, ec); ec || here != size) continue; // déjà perdu ici.
         todo.push_back({id, size});
@@ -137,7 +149,7 @@ Result<BackupDone> write_backup(const fs::path& data, const Store::Snapshot& wha
     }
     if (const auto space = fs::space(home, ec); !ec && space.available < need + (std::uint64_t{8} << 20)) return refuse<BackupDone>("Il n'y a pas assez de place à cet endroit.");
     for (const auto& [id, size] : todo) {
-        const std::string name = std::to_string(id) + ".bin";
+        const std::string name = stored_name(data, id);
         if (auto put = copy(data / "fichiers" / name, files / name, size, stop, &done); !put) {
             if (!stop && !fs::exists(data / "fichiers" / name, ec)) continue; // supprimé entre-temps par son auteur.
             return R::failure(put.error());
@@ -145,6 +157,8 @@ Result<BackupDone> write_backup(const fs::path& data, const Store::Snapshot& wha
         ++out.files; ++out.copied; out.bytes += size;
     }
     if (auto put = copy_identity(data, home, stop); !put) return R::failure(put.error());
+    // La clé voyage avec la sauvegarde : sans elle, rien ne se relirait sur un autre ordinateur.
+    if (auto put = what.vault.export_key(home); !put) return R::failure(put.error());
     // Le journal en dernier : il ne parle que de fichiers déjà copiés. L'ancien reste à côté.
     const fs::path fresh = home / "journal.nouveau";
     if (auto put = copy(data / "journal.jsonl", fresh, what.journal, stop, &done); !put) return R::failure(put.error());
@@ -155,14 +169,14 @@ Result<BackupDone> write_backup(const fs::path& data, const Store::Snapshot& wha
     // Un fichier supprimé pour tout le monde ne doit pas survivre dans la copie.
     std::vector<fs::path> old;
     for (fs::directory_iterator it(files, ec), end; !ec && it != end; it.increment(ec))
-        if (const auto id = file_id(it->path()); id != 0 && what.files.count(id) == 0) old.push_back(it->path());
+        if (const auto id = file_id(it->path()); id != 0 && (what.files.count(id) == 0 || it->path().filename() != transfer::path_from_utf8(stored_name(data, id)))) old.push_back(it->path());
     for (const auto& path : old) fs::remove(path, ec);
     return R::success(out);
 }
 
 Result<Store::Summary> inspect_backup(const fs::path& home) {
     std::error_code ec;
-    if (!fs::is_regular_file(home / "journal.jsonl", ec)) return refuse<Store::Summary>("Aucune sauvegarde LDEVLINK237 dans ce dossier.");
+    if (!fs::is_regular_file(home / "journal.jsonl", ec)) return refuse<Store::Summary>("Aucune sauvegarde DEVSKY dans ce dossier.");
     auto found = Store::inspect(home);
     if (!found) return found;
     if (found.value().owner.empty()) return refuse<Store::Summary>("Cette sauvegarde est vide ou abîmée.");
@@ -200,13 +214,15 @@ std::string apply_restore(const fs::path& data, std::int64_t now) {
         if (auto put = copy(it->path(), work / "fichiers" / it->path().filename(), size, never, nullptr); !put) return give_up(put.error().message);
     }
     if (auto put = copy_identity(home, work, never); !put) return give_up(put.error().message);
+    if (const auto key = fs::file_size(home / kKey, ec); !ec)
+        if (auto put = copy(home / kKey, work / kKey, key, never, nullptr); !put) return give_up(put.error().message);
     const auto size = fs::file_size(home / "journal.jsonl", ec);
     if (auto put = copy(home / "journal.jsonl", work / "journal.jsonl", ec ? 0 : size, never, nullptr); !put) return give_up(put.error().message);
     if (const auto again = Store::inspect(work); !again || again.value().messages != found.value().messages) return give_up("la copie relue est différente.");
     // Tout est prêt et vérifié : on met l'ancien de côté, puis on installe.
     const fs::path aside = data / ("avant-restauration-" + std::to_string(now));
     fs::create_directories(aside, ec);
-    const char* names[] = {"fichiers", kIdentity[0], kIdentity[1], "journal.jsonl"};
+    const char* names[] = {"fichiers", kIdentity[0], kIdentity[1], kKey, "journal.jsonl"};
     std::vector<const char*> moved;
     const auto undo = [&] { for (const char* name : moved) { std::error_code e; if (fs::exists(data / name, e)) fs::rename(data / name, work / name, e); fs::rename(aside / name, data / name, e); } };
     for (const char* name : names) {

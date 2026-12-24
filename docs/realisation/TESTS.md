@@ -27,7 +27,7 @@ Le nœud a aussi été testé dans une version qui s'arrête au premier comporte
 Relancer les suites externes, en une minute et demie environ :
 
 ```bat
-node tests\web\run.mjs out\windows\release\bin\ldevlink237.exe
+node tests\web\run.mjs out\windows\release\bin\DEVSKY.exe
 ```
 
 ## Application Windows, paramètres et thème clair (23 décembre 2026)
@@ -113,7 +113,7 @@ Avant ce travail, ils échouaient sous Windows et Linux :
 
 **Tout passe maintenant sous Windows et Linux**, application Windows, paramètres et thème clair compris ([exécution du commit 0fdfb71](https://github.com/MONST-CODE/Local-test-share/actions/runs/51459321831)) : versions debug et optimisée, archive finale, et les suites Node.js sans aucune ignorée, six sous Windows et cinq sous Linux.
 
-L'archive Windows contient `ldevlink237-app.exe`, mais GitHub ne lance pas l'application depuis cette archive : il l'essaie dans le dossier de construction.
+L'archive Windows contient `DEVSKY.exe`, mais GitHub ne lance pas l'application depuis cette archive : il l'essaie dans le dossier de construction.
 
 | Étape | Linux | Windows |
 |---|---|---|
@@ -123,3 +123,22 @@ L'archive Windows contient `ldevlink237-app.exe`, mais GitHub ne lance pas l'app
 Ces deux contrôles ne couvrent donc pas le code propre à Windows.
 
 Les nouvelles suites C++ sont lancées par les deux scripts, et les suites Node.js par GitHub directement. Ces machines ne remplacent pas un essai entre deux vrais appareils, qui reste à faire.
+
+## Chiffrement, fonctions Telegram et Discord, nom DEVSKY (24 décembre 2026)
+
+Sur le même ordinateur. `build.bat test release` : 11 étapes sur 11, 21 suites, 0 échec. Puis `build.bat release`, qui ne produit plus que `DEVSKY.exe`, et toutes les suites externes sur ce programme :
+
+| Suite | Ce qu'elle vérifie | Résultat |
+|---|---|---|
+| `node_store_tests` | En plus : journal chiffré, migration, épingles, sondages, transferts, enregistrés, éphémères, secrets, statuts | 7 cas, 219 contrôles, 0 échec |
+| `node_test.mjs` | En plus : chaque nouvelle action attaquée, journal et fichiers illisibles sur le disque | 234 contrôles, 0 échec |
+| `resilience_test.mjs` | Sauvegarde chiffrée avec sa clé, restauration, changement de Wi-Fi | 66 contrôles, 0 échec |
+| `features_test.mjs` | Deux personnes dans Edge : mise en forme, sondage, épingle, enregistrés, conversation secrète chiffrée et même empreinte des deux côtés | 19 contrôles, 0 échec, 5 passages sur 5 |
+| `status_test.mjs`, `browser_test.mjs`, `settings_test.mjs`, `window_test.mjs`, `bad_network_test.mjs`, `qr_test.mjs` | Inchangées, sur `DEVSKY.exe` | 0 échec |
+
+La première page pèse moins de 130 000 octets. Les fenêtres ouvertes au clic se chargent à part (`menus.js`).
+
+**Non exécuté :**
+
+- la version Linux ;
+- les applications Android et iPhone de `mobile/`, jamais compilées. Seul le chiffrement a été vérifié, par `mobile/tools/check-vectors.mjs` contre le vrai `web/secret.js`.

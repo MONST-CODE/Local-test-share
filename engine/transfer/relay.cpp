@@ -27,7 +27,7 @@ Result<void> check_reach(const IpAddress& address) {
 }
 
 std::string relay_room(std::string_view code) {
-    const std::string text = "LDEVLINK237 relais 1|" + std::string(code);
+    const std::string text = "DEVSKY relais 1|" + std::string(code);
     auto hash = digest(DigestAlgorithm::Sha256, std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
     std::string out;
     if (hash) for (const auto b : hash.value()) { out += "0123456789abcdef"[b >> 4]; out += "0123456789abcdef"[b & 15]; }
@@ -65,7 +65,7 @@ Result<Socket> relay_dial(const IpAddress& address, Port port, std::string_view 
         if (got.value() == 0) return fail<Socket>(ErrorCode::Disconnected, "le relais a refusé la connexion");
         have += got.value();
     }
-    if (std::memcmp(answer.data(), "OK\n", 3) != 0) return fail<Socket>(ErrorCode::ProtocolViolation, "ce n'est pas un relais LDEVLINK237");
+    if (std::memcmp(answer.data(), "OK\n", 3) != 0) return fail<Socket>(ErrorCode::ProtocolViolation, "ce n'est pas un relais DEVSKY");
     return Result<Socket>::success(std::move(socket));
 }
 

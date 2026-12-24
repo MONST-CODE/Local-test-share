@@ -4,7 +4,7 @@ Date : 22 décembre 2026. Statut : base de discussion, aucune ligne de code n'a 
 
 **Sources.** Code de `main` (`1fd7f73`), API GitHub du jour (étoiles, licences, activité), README des projets cités. Les concurrents ont été étudiés par leur documentation, pas par un audit de leur code. DevLink n'a été ni compilé ni lancé pour cette étude.
 
-> **Mise à jour du 22 décembre 2026 :** les décisions ouvertes de la section 7 sont tranchées. La vision et la roadmap en vigueur sont dans la [section 8](#8-nouveau-volet--la-vision-ldevlink237).
+> **Mise à jour du 22 décembre 2026 :** les décisions ouvertes de la section 7 sont tranchées. La vision et la roadmap en vigueur sont dans la [section 8](#8-nouveau-volet--la-vision-devsky).
 
 ## 1. L'essentiel
 
@@ -220,7 +220,7 @@ Chaque étape a une **porte** : on ne passe à la suivante que si elle est franc
 | 2 | Interface | Garder le moteur C++ et ImGui pour l'hôte ; **client web** pour les invités et la messagerie |
 | 3 | Base de la messagerie permanente | Prototype **Matrix** d'abord ; serveur maison seulement si l'intégration échoue |
 | 4 | Licence | **Apache-2.0** pour favoriser l'adoption ; AGPL si la priorité est d'empêcher une reprise commerciale fermée |
-| 5 | Nom | Choisir un seul nom : le code emploie « DevLink », « LDEVLINK237 » et « plpt ». Vérifier sa disponibilité (marque, domaine) avant toute communication |
+| 5 | Nom | Choisir un seul nom : le code emploie « DevLink », « DEVSKY » et « plpt ». Vérifier sa disponibilité (marque, domaine) avant toute communication |
 
 ### Risques principaux
 
@@ -232,7 +232,7 @@ Chaque étape a une **porte** : on ne passe à la suivante que si elle est franc
 | Modération dès qu'il y a du public | Rester sur invitation jusqu'à l'étape 5 |
 | Piik ou Sharkord ajoutent le partage de projet local | Avancer vite sur les étapes 2 et 3 |
 
-## 8. Nouveau volet : la vision LDEVLINK237
+## 8. Nouveau volet : la vision DEVSKY
 
 > **En cours de révision :** la [section 9](#9-stratégie-repensée--une-messagerie-pour-tous-un-atelier-pour-les-développeurs) propose de revoir le socle, le mobile et la roadmap. Elle attend validation.
 
@@ -240,7 +240,7 @@ Date : 22 décembre 2026. Décisions du propriétaire du produit. **En cas de co
 
 ### 8.1 L'idéologie
 
-> **LDEVLINK237 : tu parles, tu montres, tu envoies. Au même endroit.**
+> **DEVSKY : tu parles, tu montres, tu envoies. Au même endroit.**
 
 1. **D'abord une messagerie.** Un père ou une mère ouvre l'application et parle à quelqu'un, sans rien apprendre de technique.
 2. **Un atelier à côté.** Le développeur bascule sur le volet Code et y trouve tout ce qui le concerne.
@@ -257,15 +257,15 @@ Date : 22 décembre 2026. Décisions du propriétaire du produit. **En cas de co
 | 2 | Interface | Application native C++ en priorité ; client web en complément |
 | 3 | Messagerie | **Serveur maison**. Matrix est écarté |
 | 4 | Licence | **Propriétaire**, tous droits réservés. Apache-2.0 est écartée |
-| 5 | Nom | **LDEVLINK237** pour l'instant ; nom définitif plus tard (8.3) |
+| 5 | Nom | **DEVSKY** pour l'instant ; nom définitif plus tard (8.3) |
 | 6 | SDL3 et Dear ImGui | Utilisés pour débuter, sans commercialisation à ce stade ; remplacés ensuite par un framework maison |
 | 7 | Modèle d'interface | Telegram pour la messagerie, WhatsApp seulement pour les statuts |
 
 *Matrix, pour mémoire :* c'est un protocole ouvert de messagerie, avec des serveurs déjà écrits par d'autres. Il ferait gagner du temps, mais le cœur du produit ne nous appartiendrait pas. D'où le choix du serveur maison.
 
-### 8.3 Le nom : LDEVLINK237
+### 8.3 Le nom : DEVSKY
 
-**Décision du 22 décembre 2026 : on garde LDEVLINK237 pour l'instant.** Le nom définitif, simple et facile à retenir, sera choisi plus tard. Le dépôt et le code ne changent pas.
+**Décision du 22 décembre 2026 : on garde DEVSKY pour l'instant.** Le nom définitif, simple et facile à retenir, sera choisi plus tard. Le dépôt et le code ne changent pas.
 
 Pistes déjà examinées, pour ne pas refaire la recherche :
 
@@ -312,7 +312,7 @@ Texte proposé pour le fichier `LICENSE`, à faire relire par un juriste :
 ### 8.6 Architecture cible (proposée)
 
 ```text
-              CŒUR LDEVLINK237 (C++20, écrit une fois)
+              CŒUR DEVSKY (C++20, écrit une fois)
      protocole · comptes · synchronisation · transferts · qualité
            |                    |                      |
    Application native      Client web            Serveur maison
@@ -379,9 +379,9 @@ La vitesse est plafonnée par le maillon le plus lent : réseau, disque ou proce
 **Par le terminal**, avec une commande à la syntaxe provisoire :
 
 ```text
-ldevlink237 send build.zip --to paul
-ldevlink237 receive
-ldevlink237 share 3000
+devsky send build.zip --to paul
+devsky receive
+devsky share 3000
 ```
 
 Cette commande envoie **un fichier choisi par son propriétaire**, et le destinataire doit l'accepter. Elle ne donne jamais accès au terminal ni au disque de l'autre.
@@ -421,7 +421,7 @@ Les noms, prix et mesures affichés sont des exemples. En cas d'écart de détai
 
 - **Repris de l'esprit Telegram :** dossiers, recherche globale instantanée, réponses par glissement, messages modifiables, groupes et canaux, « Messages enregistrés », synchronisation entre appareils, raccourcis clavier, animations brèves.
 - **Repris de l'esprit WhatsApp :** les **statuts** seulement. Photo, texte ou vidéo pendant 24 heures, avec choix de qui peut voir.
-- **Propre à LDEVLINK237 :** la **carte vivante**. Une application ou un écran partagé apparaît dans la conversation et s'ouvre d'un clic. Une fois le partage terminé, la carte indique « Terminé ».
+- **Propre à DEVSKY :** la **carte vivante**. Une application ou un écran partagé apparaît dans la conversation et s'ouvre d'un clic. Une fois le partage terminé, la carte indique « Terminé ».
 - On s'inspire des usages. Les icônes, sons, textes, dessins et le code de Telegram et WhatsApp ne sont pas repris.
 
 #### Volet Code (ordinateur)
@@ -461,7 +461,7 @@ Les noms, prix et mesures affichés sont des exemples. En cas d'écart de détai
 
 #### Identité visuelle
 
-L'ambiance existante, brun, cuivre et crème, est conservée : elle distingue LDEVLINK237 du bleu de Telegram et du vert de WhatsApp.
+L'ambiance existante, brun, cuivre et crème, est conservée : elle distingue DEVSKY du bleu de Telegram et du vert de WhatsApp.
 
 | Rôle | Sombre | Clair |
 |---|---|---|
@@ -625,7 +625,7 @@ Données GitHub du 22 décembre 2026. Étude des licences et de la documentation
 
 Google Meet gratuit réunit jusqu'à 100 personnes, mais arrête les réunions à trois ou plus au bout de 60 minutes. Le battre sur le nombre serait coûteux et inutile. **On le bat sur le travail :**
 
-| Dans Google Meet | Dans LDEVLINK237 |
+| Dans Google Meet | Dans DEVSKY |
 |---|---|
 | On regarde une image de l'écran | On **manipule** l'application, chacun son tour |
 | « Tu peux cliquer là ? » | « Je te passe la main » |
@@ -942,7 +942,7 @@ Premier public complet visé : **les étudiants d'un même établissement**, pui
 2. **Une action principale par écran**, toujours au même endroit.
 3. **Le réseau n'est jamais un mystère.** L'application dit ce qui se passe et ce qu'elle va faire.
 4. **Rien ne se perd.** Un message écrit est gardé, même téléphone éteint juste après.
-5. **On reconnaît LDEVLINK237 sans logo** : cuivre, crème, brun, et la carte vivante.
+5. **On reconnaît DEVSKY sans logo** : cuivre, crème, brun, et la carte vivante.
 
 ### 11.6 Les écrans du réseau faible
 

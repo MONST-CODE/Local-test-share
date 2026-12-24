@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/node/http.hpp — couche web du nœud local.
+// DEVSKY — engine/node/http.hpp — couche web du nœud local.
 //
 // Un fil par connexion : le code se lit de haut en bas et l'objet TLS n'est
 // jamais partagé entre deux fils. Tout est borné : taille des en-têtes, durée,

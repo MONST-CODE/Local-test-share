@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — engine/net/chat_hub.hpp — messagerie de groupe entre développeurs
+// DEVSKY — engine/net/chat_hub.hpp — messagerie de groupe entre développeurs
 // (protocole 1.6), dans l'esprit d'un serveur Discord : des salons textuels
 // (#général, #frontend, #backend, #bugs…), des réponses, des réactions emoji,
 // des mentions @nom / @tous, l'édition et la suppression de ses messages,

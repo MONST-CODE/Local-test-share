@@ -1,5 +1,5 @@
 #pragma once
-// LDEVLINK237 — app/desktop_ui/design_system/window_icon_data.hpp
+// DEVSKY — app/desktop_ui/design_system/window_icon_data.hpp
 // Fichier GÉNÉRÉ par tools/branding/export_icons.py depuis
 // assets/branding/devlink-icon-master.svg (variante compacte, tuile incluse).
 // Ne pas éditer à la main : régénérer avec l'outil, puis vérifier le rendu.

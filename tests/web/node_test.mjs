@@ -1,6 +1,6 @@
-// LDEVLINK237 — tests/web/node_test.mjs — le nœud vu de l'extérieur.
+// DEVSKY — tests/web/node_test.mjs — le nœud vu de l'extérieur.
 //
-//   node tests/web/node_test.mjs <ldevlink237.exe>
+//   node tests/web/node_test.mjs <DEVSKY.exe>
 //
 // Un vrai programme, de vrais sockets, un client HTTP/TLS/WebSocket écrit par
 // d'autres (Node.js) : ce que le C++ croit correct ne suffit pas.
@@ -8,7 +8,7 @@ import { spawn } from 'child_process'; import fs from 'fs'; import os from 'os';
 import { Client, json } from './client.mjs'; import { start as fakeApp } from './fake_app.mjs';
 const exe = path.resolve(process.argv[2]), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ldv-node-')), port = 24000 + (process.pid % 900) * 2;
 let checks = 0, bad = 0, group = '';
-setTimeout(() => { console.log(`  BLOQUÉ dans [${group}] après ${checks} vérifications`); proc?.kill(); process.exit(1); }, 100000).unref();
+setTimeout(() => { console.log(`  BLOQUÉ dans [${group}] après ${checks} vérifications`); proc?.kill(); process.exit(1); }, 150000).unref();
 const ok = (x, what) => { checks++; if (!x) { bad++; console.log(`  ECHEC [${group}] ${what}`); } return x; };
 const same = (a, b, what) => ok(JSON.stringify(a) === JSON.stringify(b), `${what} : ${JSON.stringify(a)} au lieu de ${JSON.stringify(b)}`);
 const pause = ms => new Promise(r => setTimeout(r, ms));
@@ -26,7 +26,7 @@ try {
   group = 'page';
   const home = await web(L + '/'); same(home.status, 200, 'accueil'); ok(/script-src 'self'/.test(home.headers['content-security-policy']) && !/unsafe/.test(home.headers['content-security-policy']), 'CSP stricte');
   same((await web(L + '/', { headers: { 'if-none-match': home.headers.etag } })).status, 304, 'page déjà connue : rien à retélécharger');
-  let weight = 0; for (const f of ['/', '/app.css', '/app.js', '/kit.js', '/net.js', '/call.js', '/theme.js', '/icon.svg', '/app.webmanifest']) { const r = await web(L + f); same(r.status, 200, f); weight += r.body.length; } ok(weight < 130000, 'poids total ' + weight);
+  let weight = 0; for (const f of ['/', '/app.css', '/app.js', '/kit.js', '/net.js', '/theme.js', '/icon.svg', '/app.webmanifest']) { const r = await web(L + f); same(r.status, 200, f); weight += r.body.length; } ok(weight < 130000, 'poids total ' + weight); for (const f of ['/call.js', '/more.js', '/menus.js', '/secret.js', '/settings.js', '/status.js']) same((await web(L + f)).status, 200, 'chargé à la demande ' + f);
   for (const p of ['/../journal.jsonl', '/%2e%2e/journal.jsonl', '/journal.jsonl', '/fichiers/1.bin', '/web/app.js', '//etc/passwd']) ok((await raw(`GET ${p} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`)).match(/^HTTP\/1.1 (404|400)/), 'traversée ' + p);
 
   group = 'http hostile';
@@ -108,6 +108,28 @@ try {
   same(await attack(Buffer.concat(Array.from({ length: 400 }, (_, i) => frame(1, Buffer.from(JSON.stringify({ id: i + 1, op: 'typing', conv: g }))))), login), 'fermé', 'inondation de requêtes');
   ok((await me.ask('nimporte')).err && (await me.ask('post', { conv: 'x', cid: {}, kind: [], text: 5 })).err, 'types inattendus'); ok((await say(me, g, 'toujours là')).ok, 'le nœud a tenu');
 
+  group = 'telegram et discord';
+  ok(/^[0-9a-f]{16}$/.test(me.hello.device), 'appareil identifié');
+  const pm = (await say(paul, g, 'Rendez-vous **demain** à 9 h')).msg;
+  ok((await paul.ask('pin', { msg: pm, on: true })).err, 'épingler : réservé aux administrateurs'); ok((await me.ask('pin', { msg: pm, on: true })).ok, 'administrateur : épingle'); ok((await eve.ask('pin', { msg: pm, on: true })).err, 'intruse : épingle'); await pause(120); same(paul.convs.get(g).pins, [pm], 'épingle vue de tous');
+  const pl = (await me.ask('post', { conv: g, cid: 'poll1', kind: 'poll', text: 'Quel jour ?', meta: { opts: ['Lundi', 'Mardi'] } })).msg; ok(pl, 'sondage');
+  ok((await me.ask('post', { conv: g, cid: 'poll2', kind: 'poll', text: 'Vide', meta: { opts: ['Seul'] } })).err, 'sondage à une réponse refusé');
+  ok((await awa.ask('vote', { msg: pl, opts: [1] })).ok && (await paul.ask('vote', { msg: pl, opts: [1] })).ok, 'votes'); ok((await eve.ask('vote', { msg: pl, opts: [0] })).err, 'intruse : vote'); ok((await awa.ask('vote', { msg: pl, opts: [0, 1] })).err, 'un seul choix');
+  await pause(120); same(me.msgs.get(pl).votes, { 1: [awa.me, paul.me].sort((x, y) => x - y) }, 'décompte'); ok((await awa.ask('poll.close', { msg: pl })).err && (await me.ask('poll.close', { msg: pl })).ok, 'seul l’auteur clôt'); ok((await paul.ask('vote', { msg: pl, opts: [0] })).err, 'sondage clos');
+  const da = [...awa.convs.values()].find(c => !c.group && !c.secret && c.members.some(m => m.id === me.me)).id, fw = await awa.ask('forward', { msg: pm, convs: [da], cid: 'fw1' }); ok(fw.ok, 'transfert ' + fw.err); await pause(120); same(me.msgs.get(fw.msgs?.[0])?.meta?.fwd, paul.me, 'auteur d’origine indiqué');
+  ok((await eve.ask('forward', { msg: pm, convs: [d], cid: 'fw2' })).err, 'intruse : transfert'); same((await awa.ask('forward', { msg: pm, convs: [da], cid: 'fw1' })).msgs, fw.msgs, 'transfert répété : pas de doublon');
+  ok((await paul.ask('save', { msg: pm, on: true })).ok, 'enregistrer'); same((await paul.ask('saved')).msgs.map(m => m.id), [pm], 'messages enregistrés'); same((await awa.ask('saved')).msgs, [], 'privés'); ok((await eve.ask('save', { msg: pm, on: true })).err, 'intruse : enregistrer');
+  ok((await paul.ask('place', { conv: g, pin: true })).ok, 'épingler la conversation'); await pause(120); ok(paul.convs.get(g).pinned && !me.convs.get(g).pinned, 'rangement personnel');
+  ok((await paul.ask('conf', { conv: g, locked: true })).err, 'réglages : administrateurs seulement'); ok((await me.ask('conf', { conv: g, locked: true, about: 'Infos de la famille' })).ok, 'groupe d’annonces');
+  ok((await say(paul, g, 'je peux parler ?')).err && (await say(me, g, 'annonce')).ok, 'seuls les administrateurs écrivent'); await me.ask('conf', { conv: g, locked: false });
+  ok((await me.ask('conf', { conv: g, ttl: 1 })).err, 'durée impossible'); ok((await me.ask('conf', { conv: g, ttl: 5000 })).ok, 'messages éphémères');
+  const eph = (await say(paul, g, 'bientôt effacé')).msg; await pause(150); same(me.msgs.get(eph)?.ttl, 5000, 'durée portée par le message'); await pause(6000); ok(me.msgs.get(eph)?.del && !me.msgs.get(eph)?.text, 'effacé pour tout le monde à l’heure'); await me.ask('conf', { conv: g, ttl: 0 });
+  const K1 = 'B'.repeat(86) + '==', K2 = 'C'.repeat(86) + '==', sc = (await me.ask('secret', { user: awa.me, key: K1 })).conv; ok(sc, 'conversation secrète');
+  ok((await me.ask('secret', { user: awa.me, key: '<script>' })).err, 'clé invalide'); ok((await say(me, sc, 'e1.AAAA')).err, 'en attente d’acceptation');
+  ok((await eve.ask('secret.accept', { conv: sc, key: K2 })).err, 'intruse : accepter'); ok((await awa.ask('secret.accept', { conv: sc, key: K2 })).ok, 'acceptée'); ok((await awa.ask('secret.accept', { conv: sc, key: K2 })).err, 'acceptée une seule fois');
+  ok((await say(me, sc, 'e1.AAAA')).ok, 'message chiffré accepté'); ok((await say(phone, sc, 'e1.BBBB')).err, 'autre appareil du même compte refusé'); ok((await me.ask('forward', { msg: pm, convs: [sc], cid: 'fw3' })).err, 'rien ne se transfère dans un secret');
+  await pause(120); const sj = me.convs.get(sc); ok(sj.secret && sj.members.every(m => m.key?.length === 88 && /^[0-9a-f]{16}$/.test(m.dev)), 'clés publiques et appareils publiés'); ok(!eve.convs.has(sc), 'invisible des autres');
+
   group = 'appels';
   same((await me.ask('call.join', { conv: g })).others, [], 'premier arrivé'); const c2 = await awa.ask('call.join', { conv: g }); same(c2.others, [me.peer], 'le deuxième connaît le premier'); await awa.ask('signal', { peer: me.peer, data: { sdp: 'x' } }); same((await me.until(e => e.t === 'signal')).data, { sdp: 'x' }, 'mise en relation'); ok((await eve.ask('signal', { peer: me.peer, data: {} })).err, 'intruse dans l’appel'); await awa.ask('call.leave'); await me.ask('call.leave'); await pause(100); const cm = [...me.msgs.values()].find(m => m.kind === 'call'); ok(cm && !cm.meta.on && cm.meta.ms >= 0, 'durée enregistrée');
 
@@ -133,6 +155,10 @@ try {
 
   group = 'redémarrage';
   await me.ask('logout', { token: phone.token }); await me.ask('remove', { user: eve.me }); await eve.until(e => e.t === 'bye'); ok(true, ''); const n = me.msgs.size; proc.removeAllListeners('exit'); const gone = new Promise(r => proc.on('exit', r)); proc.kill(); await gone; ok(!fs.readFileSync(path.join(dir, 'journal.jsonl'), 'utf8').includes(me.token), 'aucun jeton en clair sur le disque'); const again = await run(); same(again.print, print, 'même certificat'); const back = await new Client(L, me.token).open(); same(back.msgs.size, n, 'tous les messages retrouvés après arrêt brutal'); ok(await new Client(lan, eve.token).open().then(() => false, () => true), 'compte retiré : session refusée'); ok(await new Client(lan, phone.token).open().then(() => false, () => true), 'appareil déconnecté : session refusée');
+
+  group = 'disque chiffré';
+  const jr = fs.readFileSync(path.join(dir, 'journal.jsonl'), 'utf8'); ok(jr.split('\n').filter(Boolean).every(l => l[0] === '~'), 'chaque ligne du journal est chiffrée'); ok(!/Famille|Bonsoir|Nathan|Quel jour/.test(jr), 'aucun texte lisible dans le journal');
+  const stored = fs.readdirSync(path.join(dir, 'fichiers')); ok(stored.length > 0 && stored.every(n => n.endsWith('.lfe')), 'fichiers chiffrés : ' + stored.join(' ')); ok(!fs.readFileSync(path.join(dir, 'fichiers', f + '.lfe')).equals(data), 'contenu du fichier illisible sur le disque');
 
   group = 'essais de code'; let r429 = 0; for (let i = 0; i < 16; i++) if ((await json(lan, '/api/join', { code: 'AAAA-AAAA-AAAA-AAAA' })).status === 429) r429++; ok(r429 >= 3, 'essais limités : ' + r429);
 } catch (e) { bad++; console.log(`  ARRÊT [${group}]`, e); }

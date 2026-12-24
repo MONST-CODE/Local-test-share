@@ -1,4 +1,4 @@
-# LDEVLINK237 : la réalisation des 22 et 23 décembre 2026
+# DEVSKY : la réalisation des 22 et 23 décembre 2026
 
 Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est assemblé, ce qui marche et ce qui ne marche pas.
 
@@ -11,13 +11,13 @@ Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est asse
 
 ## Ce qui existe maintenant
 
-Une application Windows, `ldevlink237-app`. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
+Une application Windows, `DEVSKY`. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
 
 - **Une vraie fenêtre**, sans terminal ni onglet.
 - **Fermer la fenêtre la range près de l'horloge.** Les proches restent joignables et les alertes arrivent dans Windows. Pour tout arrêter : clic droit sur l'icône, puis **Quitter**.
 - **Une seule fenêtre à la fois** : la rouvrir montre celle qui tourne déjà.
 
-`ldevlink237`, sans `-app`, reste disponible pour le terminal et pour Linux.
+Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la messagerie sans fenêtre, et `DEVSKY recevoir` ou `DEVSKY envoyer` font l'envoi direct. Sous Linux, le programme s'appelle `devsky`.
 
 ![La messagerie sur ordinateur](captures/15-ordinateur.png)
 
@@ -28,6 +28,11 @@ Une application Windows, `ldevlink237-app`. On l'ouvre sur un ordinateur ; les a
 - appels audio et vidéo ;
 - **statuts de 24 heures** : texte ou photo, choix de qui les voit, liste des vues, réponse en message privé ;
 - fonctionnement hors réseau : un message écrit sans connexion part seul au retour.
+- épingles, sondages, transfert, messages enregistrés, messages éphémères, groupes d'annonces ;
+- mise en forme du texte (**gras**, __italique__, ~~barré~~, `code`, ||masqué||, citations) ;
+- conversations épinglées ou archivées, filtres Non lus, Groupes, Secrètes et Archives, mode Ne pas déranger ;
+- **conversations secrètes** à deux, chiffrées de bout en bout : même l'ordinateur hôte ne peut pas les lire ;
+- tout est chiffré sur le disque de l'ordinateur hôte (voir [ADR-022](../ADR/ADR-022-chiffrement-et-fonctions-de-messagerie.md)).
 
 | Les statuts au-dessus des conversations | Un statut ouvert sur téléphone |
 |---|---|
@@ -72,7 +77,7 @@ Sous Windows, avec les outils décrits dans [BUILD.md](../BUILD.md) :
 
 ```bat
 build.bat release
-out\windows\release\bin\ldevlink237-app.exe
+out\windows\release\bin\DEVSKY.exe
 ```
 
 1. La fenêtre s'ouvre. Écris ton prénom.
@@ -83,8 +88,8 @@ out\windows\release\bin\ldevlink237-app.exe
 Envoyer des fichiers par le terminal :
 
 ```bat
-ldevlink237 recevoir C:\Recus
-ldevlink237 envoyer 192.168.1.20:41234#K7QF-2MXA-9TRD-4BCS C:\MonDossier
+devsky recevoir C:\Recus
+devsky envoyer 192.168.1.20:41234#K7QF-2MXA-9TRD-4BCS C:\MonDossier
 ```
 
 La première commande affiche le ticket à donner à l'autre personne. Le ticket ci-dessus est un exemple.
@@ -101,7 +106,7 @@ La première commande affiche le ticket à donner à l'autre personne. Le ticket
              ▼ entre participants        │        ▼ seulement               │
         voix, vidéo, écran               │   localhost:3000, 5400…          │
                                          │   base de données : jamais       │
- Autre PC avec ldevlink237               ├──────────────────────────────────┤
+ Autre PC avec devsky               ├──────────────────────────────────┤
  ┌───────────────────────────┐  TLS 1.3  │ engine/transfer : envoi direct   │
  │ envoyer / recevoir        │◄═════════►│   1 à 16 connexions, reprise     │
  └───────────────────────────┘           └──────────────────────────────────┘
