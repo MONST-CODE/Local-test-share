@@ -51,7 +51,7 @@ L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre e
 | `resilience_test.mjs` | Coupure, retour et changement d'adresse ; partage qui suit ; lien de reconnexion ; sauvegarde, refus, restauration, refus d'écraser une autre suite, disque débranché ou abîmé | 66 contrôles, 0 échec |
 | `settings_test.mjs` | Avec les écrans de sauvegarde et de restauration | 181 contrôles, 0 échec |
 
-Les sept suites externes passent ensemble. L'adresse du réseau est simulée par un fichier : **un vrai changement de Wi-Fi n'a pas été essayé**, ni une vraie clé USB retirée pendant la copie.
+Les sept suites externes passent ensemble. La nouvelle passe aussi 8 fois de suite dans la version qui s'arrête au premier comportement indéfini du C++. L'adresse du réseau est simulée par un fichier : **un vrai changement de Wi-Fi n'a pas été essayé**, ni une vraie clé USB retirée pendant la copie.
 
 ## Défauts trouvés en testant, puis corrigés
 

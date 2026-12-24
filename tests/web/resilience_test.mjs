@@ -13,7 +13,7 @@ setTimeout(() => { console.log(`  BLOQUÉ dans [${group}] après ${checks}`); li
 const until = async (f, w, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await pause(60)) { const r = await f(); if (r) return r; } ok(false, 'attente dépassée : ' + w); return null; };
 const run = (dir, port, ...more) => new Promise((yes, no) => {
   const p = spawn(exe, ['--donnees', dir, '--port', String(port), '--sans-navigateur', ...more]); live.add(p); let out = '';
-  p.stdout.on('data', d => { out += d; if (out.includes('Ctrl+C')) yes({ L: `http://127.0.0.1:${port}`, once: /#o=(\w+)/.exec(out)?.[1], lan: /(https:\S+)/.exec(out)?.[1], print: /Empreinte\s*:\s*(\w+)/.exec(out)?.[1], note: /Sauvegarde\s+: (.+)/.exec(out)?.[1], stop: () => new Promise(r => { live.delete(p); p.once('exit', r); p.kill(); }) }); });
+  p.stdout.on('data', d => { out += d; if (out.includes('Ctrl+C')) yes({ L: /(http:\/\/127\.0\.0\.1:\d+)/.exec(out)?.[1], /* le vrai port : celui demandé peut être pris */ once: /#o=(\w+)/.exec(out)?.[1], lan: /(https:\S+)/.exec(out)?.[1], print: /Empreinte\s*:\s*(\w+)/.exec(out)?.[1], note: /Sauvegarde\s+: (.+)/.exec(out)?.[1], stop: () => new Promise(r => { live.delete(p); p.once('exit', r); p.kill(); }) }); });
   p.stderr.on('data', d => process.stderr.write(d)); p.once('exit', c => no(Error('arrêté, code ' + c)));
 });
 const own = (n, name) => Client.enter(n.L, '/api/claim', { once: n.once }, name), dead = url => fetch(url).then(() => false, () => true);
