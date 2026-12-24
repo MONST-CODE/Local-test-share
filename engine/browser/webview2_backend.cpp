@@ -971,14 +971,22 @@ struct WebView2Backend::Impl {
         bool removed = true;
         if (!user_data_folder.empty()) {
             removed = false;
-            for (int attempt = 0; attempt < 40 && !removed; ++attempt) {
+            // Les processus auxiliaires et l'antivirus gardent parfois des fichiers
+            // ouverts plusieurs secondes après la fin du navigateur principal.
+            const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+            std::error_code why;
+            while (true) {
                 std::error_code ec;
-                std::filesystem::remove_all(user_data_folder, ec);
-                removed = !std::filesystem::exists(user_data_folder, ec);
-                if (!removed) std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                why.clear();
+                std::filesystem::remove_all(user_data_folder, why);
+                removed = !std::filesystem::exists(user_data_folder, ec) && !ec;
+                if (removed || std::chrono::steady_clock::now() >= limit) break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
             }
+            if (!removed) std::fprintf(stderr, "navigateur : profil temporaire non effacé (erreur %d)\n", why.value());
             if (removed) user_data_folder.clear();
         }
+        if (!exited) std::fprintf(stderr, "navigateur : processus encore actif après 8 s\n");
         cleanup_complete.store(exited && removed);
         browser_pid = 0;
     }
