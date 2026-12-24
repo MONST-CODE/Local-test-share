@@ -35,7 +35,7 @@ Une application Windows, `ldevlink237-app`. On l'ouvre sur un ordinateur ; les a
 | Profil | Photo, nom, présentation, couleur |
 | Apparence | Thème Clair, Sombre ou Automatique ; taille du texte |
 | Notifications | Alertes, aperçu, son, silence par conversation |
-| Données et stockage | Mode économie, espace utilisé, fichiers envoyés et reçus, nettoyage |
+| Données et stockage | Mode économie, sauvegarde et restauration, espace utilisé, fichiers envoyés et reçus, nettoyage |
 | Confidentialité | Présence « en ligne », personnes bloquées |
 | Appareils | Appareils connectés, déconnexion à distance |
 | Avancé | Adresse, port, dossiers, version |
@@ -43,6 +43,12 @@ Une application Windows, `ldevlink237-app`. On l'ouvre sur un ordinateur ; les a
 | Thème clair | Thème sombre |
 |---|---|
 | ![Paramètres en thème clair](captures/22-apparence-1280-clair.png) | ![Paramètres en thème sombre](captures/24-donnees-et-stockage-1280-sombre.png) |
+
+**Sauvegarde**, dans **Paramètres > Données et stockage** : choisis une clé USB ou un disque externe. La copie est vérifiée, puis refaite chaque jour si le disque est branché. **Restaurer** remet tout en place sur cet ordinateur ou sur un autre, sans effacer ce qui s'y trouvait.
+
+**Changement de Wi-Fi** : l'application suit seule. Si l'adresse a changé, ouvre la conversation d'un proche, puis **Plus > Reconnecter** pour lui donner un nouveau lien vers son compte.
+
+![La sauvegarde](captures/28-sauvegarde.png)
 
 **Code**, pour les développeurs :
 

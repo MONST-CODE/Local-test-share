@@ -51,6 +51,26 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 
 **Le nettoyage n'efface que les envois abandonnés** depuis plus de 24 heures. Il ne supprime jamais un fichier d'une conversation.
 
+## Réseau qui change
+
+**L'adresse en service est gardée tant qu'elle existe.** Brancher un câble ou activer un VPN ne casse donc pas les liens déjà donnés.
+
+**Deux lectures identiques avant de croire à une coupure.** Un Wi-Fi qui hésite une seconde ne déconnecte personne.
+
+**« Reconnecter » donne un lien vers le compte d'une personne**, valable une heure et une seule fois. Seul l'hôte peut le créer, depuis son ordinateur. Il pourrait donc entrer dans ce compte ; il peut déjà lire tous les messages, et le nouvel appareil apparaît dans la liste de la personne.
+
+## Sauvegarde
+
+**Une sauvegarde est un dossier de données ordinaire.** Pas de format à part, donc rien de plus à maintenir ni à craindre dans cinq ans.
+
+**Seul ce qui manque est copié.** Les fichiers ne changent jamais après leur envoi, et le journal est relu et comparé après la copie.
+
+**Jamais par-dessus un autre groupe ni une copie plus récente.** Le programme vérifie que la copie existante est exactement le début du journal actuel. Si deux ordinateurs ont continué chacun de leur côté, il refuse.
+
+**La restauration attend le prochain démarrage**, avant toute lecture. Elle prépare et vérifie tout à côté, puis échange. Les données d'avant sont gardées. Si le disque manque, rien ne change et le programme le dit.
+
+**La clé du certificat est sauvegardée aussi.** Sans elle, chaque téléphone reverrait l'avertissement de sécurité.
+
 ## Envoi de fichiers
 
 **Plusieurs connexions en parallèle.** Le chiffrement et l'écriture se répartissent sur plusieurs cœurs, et un paquet perdu ne ralentit qu'une connexion.

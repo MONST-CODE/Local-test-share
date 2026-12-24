@@ -363,7 +363,7 @@ NET_SOURCES=(engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server
 # Messagerie locale (nœud web) et envoi direct : lies au programme ldevlink237.
 TRANSFER_SOURCES=(engine/transfer/safe_path.cpp engine/transfer/random_file.cpp
     engine/transfer/relay.cpp engine/transfer/transfer.cpp)
-NODE_SOURCES=(engine/node/json.cpp engine/node/store.cpp engine/node/http.cpp
+NODE_SOURCES=(engine/node/json.cpp engine/node/store.cpp engine/node/backup.cpp engine/node/http.cpp
     engine/node/gateway.cpp engine/node/local_services.cpp engine/node/node.cpp
     engine/node/web_assets.cpp)
 BROWSER_SOURCES=(engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp

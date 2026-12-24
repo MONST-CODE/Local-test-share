@@ -162,6 +162,13 @@ public:
     // Efface les envois abandonnés depuis un jour. Ne touche à aucun fichier encore lisible.
     std::uint64_t clean();
 
+    // --- sauvegarde ---
+    // Le journal est en ajout seul : ses `journal` premiers octets ne changeront plus.
+    struct Snapshot { std::uint64_t journal = 0; std::map<std::uint64_t, std::uint64_t> files; }; // fichier -> taille.
+    Snapshot snapshot() const;
+    struct Summary { std::string owner; std::size_t people = 0, messages = 0, missing = 0; std::int64_t last = 0; };
+    static Result<Summary> inspect(const std::filesystem::path& folder); // lecture seule.
+
     // --- lecture ---
     std::uint64_t rev() const { return rev_; }
     // Tout ce que `user` peut voir et qui a changé depuis `since` (0 = premier accès).
@@ -177,6 +184,8 @@ public:
 private:
     Result<void> commit(const Json& event, bool durable = true);
     bool apply(const Json& event);
+    std::uint64_t replay(const std::filesystem::path& journal); // rend la longueur utile.
+    std::set<std::uint64_t> used_files() const;
     Result<void> check_post(UserId sender, const Draft& draft) const;
     std::function<std::int64_t()> clock_;
     std::filesystem::path folder_;

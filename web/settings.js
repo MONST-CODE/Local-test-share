@@ -66,6 +66,23 @@ export const makeSettings = ctx => {
       own.replaceChildren(box('Sur cet ordinateur', 'Il garde les messages et les fichiers de tout le groupe.', val('Messages', size(o.journal)), val('Fichiers', size(o.files)), val('Espace libre', size(o.free)),
         h('.line', null, h('.g', null, 'Envois abandonnés', h('small', null, 'Restes d’envois interrompus depuis plus d’un jour. Aucun fichier d’une conversation n’est touché.')), btn('Nettoyer', async () => { const c = await run('own.clean'); if (!c.err) { toast(c.freed ? size(c.freed) + ' libérés' : 'Rien à nettoyer'); load(); } }, 'q'))));
     };
+    const place = p => /^[A-Z]:/i.test(p) ? p.replaceAll('/', '\\') : p, when = t => `${day(t).toLowerCase()} à ${hour(t)}`, vault = h('div'); let slow;
+    const where = (head, text, go, then, old = '') => { const i = h('input', { type: 'text', value: old, placeholder: 'E:\\', spellcheck: false, autocapitalize: 'off' }), err = h('p.warn', { role: 'alert', hidden: true }), d = dialog(head, h('p.lead', null, text), h('label.f', null, 'Dossier', i), err, h('.acts', null, btn(go, async () => { err.hidden = true; const r = await then(i.value.trim(), d); if (r?.err) { err.textContent = r.err; err.hidden = false; i.focus(); } }), btn('Annuler', () => d.close(), 'q'))); i.focus(); };
+    const restore = () => where('Restaurer une sauvegarde', 'Indique le disque ou le dossier qui contient la sauvegarde. Rien ne change avant ton accord.', 'Vérifier', async (p, d) => {
+      const r = await link.ask('own.restore', { place: p }); if (r.err) return r; d.close();
+      const s = dialog('Restaurer cette sauvegarde ?', h('p', null, `Groupe de ${r.owner} : ${r.people} ${r.people > 1 ? 'personnes' : 'personne'}, ${r.messages} ${r.messages > 1 ? 'messages' : 'message'}${r.last ? ', le dernier ' + when(r.last) : ''}.`), r.missing > 0 && h('p.warn', null, `${r.missing} ${r.missing > 1 ? 'fichiers manquent' : 'fichier manque'} dans cette sauvegarde.`), h('p.lead', null, 'Elle remplacera les messages de cet ordinateur au prochain démarrage. Ceux d’aujourd’hui seront gardés dans un dossier à part.'),
+        h('.acts', null, btn('Restaurer au prochain démarrage', async () => { s.close(); const x = await run('own.restore', { place: p, go: true }); if (!x.err) dialog('C’est prêt', h('p', null, 'Quitte LDEVLINK237, puis rouvre-le : la sauvegarde sera en place.')); }, 'd'), btn('Annuler', () => s.close(), 'q')));
+    });
+    const save = async () => {
+      if (!S.owner) return; const o = await link.ask('own.info'); if (o.err) return; const b = o.backup; clearTimeout(slow); if (b.running && el.isConnected) slow = setTimeout(save, 700);
+      const choose = () => where('Où garder la sauvegarde ?', 'Choisis une clé USB ou un disque externe. La sauvegarde contient tous les messages en clair : garde-la en lieu sûr.', 'Sauvegarder', async (p, d) => { const r = await link.ask('own.backup', { place: p }); if (r.err) return r; d.close(); save(); }, place(b.place));
+      vault.replaceChildren(box('Sauvegarde', b.place ? null : 'Sans sauvegarde, une panne de cet ordinateur ferait perdre les messages de tout le groupe.',
+        b.place && h('.line', null, h('.g', null, b.running ? 'Copie en cours : ' + size(b.done) : b.at ? 'Dernière sauvegarde : ' + when(b.at) : 'Pas encore sauvegardé', h('.path', null, place(b.place)), h('small', null, 'Ensuite une fois par jour, quand ce disque est branché et l’application ouverte.'))),
+        b.error && h('p.warn', { role: 'alert' }, b.error),
+        h('.acts', null, b.place ? [btn('Sauvegarder maintenant', () => run('own.backup').then(save), '', 'down'), btn('Changer de disque', choose, 'q'), btn('Arrêter', () => run('own.backup.off', {}, 'Sauvegarde automatique arrêtée. Les copies déjà faites restent.').then(save), 'q')] : btn('Choisir un disque', choose, '', 'down'), btn('Restaurer', restore, 'q'))));
+      if (b.running) for (const x of vault.querySelectorAll('.acts button')) x.disabled = true;
+    };
+    S.tick = () => el.isConnected && save();
     let mode = 'all', items = [], more = false; const modes = [['all', 'Tout'], ['mine', 'Envoyés'], ['photo', 'Photos'], ['voice', 'Vocaux'], ['file', 'Fichiers']];
     const fetchMore = async first => { const want = mode, r = await link.ask('files', { mine: mode === 'mine', kind: ['photo', 'voice', 'file'].includes(mode) ? mode : '', before: first ? 0 : items.at(-1).id }); if (want !== mode) return; if (r.err) return toast(r.err); items = first ? r.msgs : [...items, ...r.msgs]; more = r.msgs.length === 40; draw(); };
     const name = m => m.meta?.voice ? 'Message vocal, ' + clock(m.meta.ms || 0) : kindOf(m) === 'photo' ? m.text || 'Photo' : m.file.name;
@@ -73,7 +90,7 @@ export const makeSettings = ctx => {
       const dl = dialog(name(m), h('p.lead', null, `${size(m.file.size)}, ${m.from === S.me ? 'envoyé par toi' : 'de ' + user(m.from).name}, ${day(m.at)} à ${hour(m.at)}`), h('.menu', null, act('chat', 'Voir dans la conversation', () => ctx.show(m)), act('down', 'Télécharger', () => ctx.save(m.file)), can && act('bin', 'Supprimer pour tout le monde', () => { const s = dialog('Supprimer ce fichier ?', h('p.lead', null, 'Il disparaît de la conversation pour tout le monde. C’est définitif.'), h('.acts', null, btn('Supprimer', async () => { s.close(); const r = await run('delete', { msg: m.id }, 'Supprimé'); if (!r.err) { items = items.filter(x => x !== m); draw(); load(); } }, 'd'), btn('Annuler', () => s.close(), 'q'))); }, true))); };
     const draw = () => list.replaceChildren(box('Fichiers envoyés et reçus', null, h('.chips', { role: 'group', 'aria-label': 'Filtrer les fichiers' }, modes.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': k === mode ? 'true' : 'false', onclick: () => { mode = k; items = []; draw(); fetchMore(true); } }, t))),
       items.length ? h('div', null, items.map(m => h('button.row', { type: 'button', onclick: () => open(m) }, h('.fi', null, icon({ photo: 'image', voice: 'mic', file: 'file' }[kindOf(m)])), h('.b', null, h('.n', null, h('b', null, name(m)), h('time', null, day(m.at, true))), h('.p', null, h('span', null, `${size(m.file.size)}, ${m.from === S.me ? 'toi' : user(m.from).name}${S.convs.get(m.conv)?.group || m.from === S.me ? ', ' + title(S.convs.get(m.conv)) : ''}`)))))) : h('p.lead', null, 'Rien ici pour l’instant.'), more && h('.acts', null, btn('Voir plus', () => fetchMore(false), 'q'))));
-    el.firstChild.append(box('Économie', null, flip('Mode économie', 'Photos à la demande, voix et images allégées. Réglé sur cet appareil.', economy(), v => { setPref('eco', v); ctx.eco(); }), traffic), use, list, own); draw(); load(); fetchMore(true); return el;
+    el.firstChild.append(box('Économie', null, flip('Mode économie', 'Photos à la demande, voix et images allégées. Réglé sur cet appareil.', economy(), v => { setPref('eco', v); ctx.eco(); }), traffic), vault, use, list, own); draw(); load(); save(); fetchMore(true); return el;
   };
 
   const safe = () => {
@@ -103,7 +120,7 @@ export const makeSettings = ctx => {
       const o = await link.ask('own.info'); if (o.err) return out.replaceChildren(box('Réseau', o.err)); const folder = (t, p, what) => h('.line', null, h('.g', null, t, h('.path', null, /^[A-Z]:/i.test(p) ? p.replaceAll('/', '\\') : p)), o.open && btn('Ouvrir', () => run('own.open', { what }), 'q'));
       out.replaceChildren(h('.stack', null, box('Réseau', null, o.lan ? h('.line', null, h('.g', null, 'Adresse pour les autres appareils', h('.path', null, o.lan)), ib('copy', 'Copier l’adresse', () => copy(o.lan))) : h('p.warn', null, o.note), val('Port sur cet ordinateur', String(o.port)), h('details', null, h('summary', null, 'Empreinte du certificat'), h('p.ticket', null, (S.print.match(/.{1,4}/g) || ['aucune']).join(' ')))),
         box('Dossiers', null, folder('Réception de l’envoi direct', o.downloads, 'downloads'), folder('Messages et fichiers du groupe', o.data, 'data')), box('Par Internet', null, h('.line', null, icon('lock'), h('.g', null, 'Fermé pour l’instant', h('small', null, 'LDEVLINK237 marche sur le même réseau. L’ouverture demande un serveur et un nom de domaine.'))))));
-    }; load(); return el;
+    }; S.tick = () => el.isConnected && load(); load(); return el;
   };
   return { me: profile, look: looks, bell, data, safe, dev: devices, adv: advanced };
 };

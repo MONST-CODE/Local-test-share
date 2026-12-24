@@ -76,7 +76,7 @@ set "CORE_SOURCES=engine/core/random.cpp engine/core/digest.cpp engine/core/mac.
 set "MODEL_SOURCES=engine/session/session.cpp engine/messaging/messaging.cpp engine/protocol/envelope.cpp engine/resource_manager/resource.cpp"
 set "NET_SOURCES=engine/net/wire.cpp engine/net/discovery.cpp engine/net/host_server.cpp engine/net/guest_client.cpp engine/net/proxy.cpp engine/net/transport.cpp engine/net/transport_tls.cpp engine/net/chat_hub.cpp"
 set "TRANSFER_SOURCES=engine/transfer/safe_path.cpp engine/transfer/random_file.cpp engine/transfer/relay.cpp engine/transfer/transfer.cpp"
-set "NODE_SOURCES=engine/node/json.cpp engine/node/store.cpp engine/node/http.cpp engine/node/gateway.cpp engine/node/local_services.cpp engine/node/node.cpp engine/node/web_assets.cpp"
+set "NODE_SOURCES=engine/node/json.cpp engine/node/store.cpp engine/node/backup.cpp engine/node/http.cpp engine/node/gateway.cpp engine/node/local_services.cpp engine/node/node.cpp engine/node/web_assets.cpp"
 rem Moteur navigateur reel (fabrique WebView2 + repli gere) : poste de commande et tests.
 set "BROWSER_SOURCES=engine/browser/webview2_backend.cpp engine/browser/egress_guard.cpp engine/media/jpeg_codec.cpp engine/media/jpeg_decoder.cpp engine/share/media_wire.cpp engine/share/share_host.cpp engine/share/share_guest.cpp"
 rem Design system DevLink : themes.cpp porte les palettes DevDark/DevLight.

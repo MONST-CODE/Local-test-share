@@ -28,6 +28,7 @@ constexpr std::size_t kMaxQueue = 2000;              // appareil trop lent : rec
 constexpr std::uint64_t kMaxUploadPart = 8 * 1024 * 1024;
 constexpr std::size_t kMaxCall = 8;                  // maillage direct entre navigateurs.
 constexpr auto kPing = 25s;
+constexpr std::string_view kNoNetwork = "Aucun réseau pour l'instant : l'application marche sur cet ordinateur seulement. Les autres pourront se connecter dès le retour du Wi-Fi.";
 
 std::int64_t wall_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count(); }
 Json error_json(std::string_view text) { return Json::map({{"err", text}}); }
@@ -64,6 +65,7 @@ bool one_of(std::string_view v, std::initializer_list<std::string_view> all) { r
 struct Node::Client {
     std::uint64_t id = 0;
     UserId user = 0;
+    bool local = false;
     std::string device;            // empreinte de son jeton : une déconnexion à distance le coupe.
     WakeupSignal wake;
     std::deque<std::string> out;   // protégé par Node::mutex_.
@@ -102,16 +104,17 @@ Node::Node(NodeConfig config) : config_(std::move(config)), store_(wall_ms) {}
 Node::~Node() { stop(); }
 
 Result<void> Node::start() {
+    start_note_ = apply_restore(config_.data, wall_ms());
     if (auto opened = store_.open(config_.data); !opened) return opened;
     // Un partage ou un appel ne survit pas à l'arrêt : l'historique doit le dire.
     for (const char* kind : {"share", "call"}) for (const MessageId id : store_.live(kind)) {
         Json meta = store_.message(id)->meta;
         (void)store_.set_meta(id, meta.set("on", false));
     }
-    auto resolved = resolve_bind_address(config_.lan, IpFamily::Ipv4);
-    if (resolved) { lan_ = resolved.value().address; lan_note_ = resolved.value().note; }
+    if (config_.find_lan) lan_ = config_.find_lan();
+    else if (auto resolved = resolve_bind_address(config_.lan, IpFamily::Ipv4)) { lan_ = resolved.value().address; lan_note_ = resolved.value().note; }
     if (auto reach = transfer::check_reach(lan_); lan_.valid() && !lan_.is_any() && !reach) return reach;
-    const bool lan = lan_.valid() && !lan_.is_any() && (!lan_.is_loopback() || config_.lan.valid());
+    const bool lan = lan_.valid() && !lan_.is_any() && (!lan_.is_loopback() || config_.lan.valid() || config_.find_lan);
 
     const auto listen = [&](HttpServer& server, const IpAddress& address, Port wanted, std::shared_ptr<TlsIdentity> identity, bool local) {
         const auto handler = [this, local](Stream& stream, const IpAddress& peer) { serve(stream, peer, local); };
@@ -119,10 +122,11 @@ Result<void> Node::start() {
         if (!bound && wanted.value != 0) bound = server.start(address, Port{0}, identity, handler); // port déjà pris.
         return bound;
     };
+    // Créée même sans réseau : elle servira dès qu'un Wi-Fi apparaît.
+    auto identity = TlsIdentity::load_or_create(config_.data, lan ? std::vector<std::string>{lan_.text} : std::vector<std::string>{});
+    if (identity) identity_ = std::move(identity).value();
+    else if (lan) return Result<void>::failure(identity.error());
     if (lan) {
-        auto identity = TlsIdentity::load_or_create(config_.data, {lan_.text});
-        if (!identity) return Result<void>::failure(identity.error());
-        identity_ = std::move(identity).value();
         auto bound = listen(lan_server_, lan_, config_.lan_port, identity_, false);
         if (bound) {
             std::lock_guard lock(mutex_);
@@ -131,18 +135,146 @@ Result<void> Node::start() {
             return Result<void>::failure(bound.error());
         } else {
             // Wi-Fi coupé : la carte garde une adresse inutilisable. L'ordinateur, lui, marche.
-            lan_note_ = "Aucun réseau pour l'instant : l'application marche sur cet ordinateur seulement. Relance-la une fois connecté.";
+            lan_note_ = kNoNetwork;
         }
-    }
+    } else lan_note_ = kNoNetwork;
     auto bound = listen(local_server_, IpAddress::loopback(IpFamily::Ipv4), config_.local_port, nullptr, true);
     if (!bound) return Result<void>::failure(bound.error());
-    std::lock_guard lock(mutex_);
-    local_port_ = bound.value();
+    if (!config_.data.empty()) {
+        std::ifstream in(config_.data / "sauvegarde.json", std::ios::binary);
+        if (const auto kept = Json::parse(std::string(std::istreambuf_iterator<char>(in), {}))) {
+            saving_.place = transfer::path_from_utf8((*kept)["place"].text());
+            saving_.at = (*kept)["at"].integer();
+        }
+    }
+    {
+        std::lock_guard lock(mutex_);
+        local_port_ = bound.value();
+    }
+    if (identity_ && (config_.find_lan || !config_.lan.valid())) watcher_ = std::jthread([this] { watch(); });
+    if (!config_.data.empty()) saver_ = std::jthread([this] { save_loop(); });
     return Result<void>::success();
+}
+
+// --- réseau qui change ----------------------------------------------------------
+
+void Node::watch() {
+    IpAddress seen;      // dernière lecture différente de l'adresse en service.
+    int times = 0;
+    for (;;) {
+        IpAddress now;
+        {
+            std::unique_lock lock(mutex_);
+            wake_.wait_for(lock, config_.watch_every, [&] { return stopping_.load(); });
+            if (stopping_) return;
+            if (lan_port_.value != 0) now = lan_;
+        }
+        const IpAddress current = now;
+        IpAddress next;
+        if (config_.find_lan) next = config_.find_lan();
+        else {
+            const auto all = enumerate_network_interfaces();
+            if (!all) continue;
+            // On garde l'adresse en service tant qu'elle existe : brancher un câble ou un
+            // VPN ne doit pas casser les liens déjà donnés.
+            for (const auto& i : all.value()) if (i.is_up && current.valid() && i.address == current.text) next = current;
+            if (!next.valid()) if (auto found = resolve_bind_address({}, IpFamily::Ipv4); found && !found.value().loopback_only) next = found.value().address;
+        }
+        if (next.valid() && !config_.find_lan && !transfer::check_reach(next)) next = {};
+        if (next.valid() == current.valid() && next.text == current.text) { times = 0; continue; }
+        times = next.valid() == seen.valid() && next.text == seen.text ? times + 1 : 1;
+        seen = next;
+        // Une coupure d'une seconde n'est pas un départ : deux lectures identiques.
+        if (current.valid() && times < 2) continue;
+        times = 0;
+        move_to(next);
+    }
+}
+
+void Node::move_to(const IpAddress& address) {
+    std::vector<std::shared_ptr<Share>> shares;
+    std::string old;
+    Port wanted;
+    {
+        std::lock_guard lock(mutex_);
+        old = lan_.text;
+        wanted = lan_port_.value != 0 ? lan_port_ : config_.lan_port;
+        lan_port_ = Port{0};
+        if (address.valid()) lan_ = address;
+        for (const auto& [id, share] : shares_) shares.push_back(share);
+        for (auto& [id, client] : clients_) if (!client->local) { client->closing = true; client->wake.notify(); }
+    }
+    // Hors verrou : les connexions qui se terminent en ont besoin.
+    lan_server_.stop();
+    bool open = false;
+    if (address.valid()) {
+        const auto handler = [this](Stream& stream, const IpAddress& peer) { serve(stream, peer, false); };
+        auto bound = lan_server_.start(address, wanted, identity_, handler);
+        if (!bound && wanted.value != 0) bound = lan_server_.start(address, Port{0}, identity_, handler);
+        if (bound) { std::lock_guard lock(mutex_); lan_port_ = bound.value(); open = true; }
+    }
+    for (const auto& share : shares) (void)share->gateway->move(open ? address : IpAddress{});
+    if (!open || old != address.text) drop_incoming(); // son ticket contient l'ancienne adresse.
+    std::lock_guard lock(mutex_);
+    lan_note_ = open ? std::string() : std::string(kNoNetwork);
+    const UserId owner = store_.owner();
+    const Json event = Json::map({{"t", "net"}, {"lan", lan_url()}, {"moved", open && !old.empty() && old != address.text && old != "127.0.0.1"}});
+    for (auto& [id, client] : clients_) if (client->local && client->user == owner) push(client, event);
+}
+
+void Node::drop_incoming() {
+    std::unique_ptr<Incoming> old;
+    { std::lock_guard lock(mutex_); old = std::move(incoming_); }
+    if (!old) return;
+    { std::lock_guard wait(old->mutex); old->closing = true; }
+    old->answered.notify_all();
+    old->receiver->stop();
+}
+
+// --- sauvegardes -------------------------------------------------------------------
+
+void Node::keep_backup_settings() {
+    const std::string text = Json::map({{"place", transfer::path_to_utf8(saving_.place)}, {"at", saving_.at}}).dump();
+    std::ofstream(config_.data / "sauvegarde.json", std::ios::binary | std::ios::trunc) << text;
+}
+
+Json Node::backup_json() const {
+    return Json::map({{"place", transfer::path_to_utf8(saving_.place)}, {"at", saving_.at}, {"running", saving_.running || saving_.wanted}, {"done", saved_bytes_.load()}, {"error", saving_.error}});
+}
+
+void Node::save_loop() {
+    std::unique_lock lock(mutex_);
+    while (!stopping_) {
+        wake_.wait_for(lock, 1min, [&] { return stopping_.load() || saving_.wanted; });
+        if (stopping_) return;
+        const bool asked = saving_.wanted;
+        if (saving_.place.empty() || (!asked && wall_ms() - saving_.at < 24LL * 3600 * 1000)) { saving_.wanted = false; continue; }
+        const fs::path place = saving_.place;
+        saving_.running = true;
+        saving_.wanted = false;
+        saved_bytes_ = 0;
+        const auto what = store_.snapshot();
+        lock.unlock();
+        std::error_code ec;
+        const bool there = fs::is_directory(place, ec);
+        auto done = !there ? Result<BackupDone>::failure({ErrorCode::NotFound, "Ce dossier est introuvable. Branche le disque, puis réessaie.", "sauvegarde"})
+                           : write_backup(config_.data, what, backup_home(place), stopping_, saved_bytes_);
+        lock.lock();
+        saving_.running = false;
+        if (stopping_) return;
+        if (saving_.place != place) continue; // choix changé pendant la copie.
+        if (done) { saving_.at = wall_ms(); saving_.error.clear(); keep_backup_settings(); }
+        else if (asked || there) saving_.error = done.error().message; // une clé débranchée n'est pas une panne.
+        push_user(store_.owner(), Json::map({{"t", "saved"}, {"ok", static_cast<bool>(done)}, {"asked", asked}}));
+    }
 }
 
 void Node::stop() {
     if (stopping_.exchange(true)) return;
+    { std::lock_guard lock(mutex_); } // personne ne s'endort entre le test et le réveil.
+    wake_.notify_all();
+    if (watcher_.joinable()) watcher_.join();
+    if (saver_.joinable()) saver_.join();
     std::map<std::uint64_t, std::shared_ptr<Share>> shares;
     std::unique_ptr<Incoming> incoming;
     std::unique_ptr<Outgoing> outgoing;
@@ -161,7 +293,8 @@ void Node::stop() {
     local_server_.stop();
 }
 
-std::string Node::lan_origin() const { return lan_port_.value == 0 ? std::string() : "https://" + lan_.display(lan_port_); }
+std::string Node::lan_origin() const { std::lock_guard lock(mutex_); return lan_url(); }
+std::string Node::lan_url() const { return lan_port_.value == 0 ? std::string() : "https://" + lan_.display(lan_port_); }
 std::string Node::owner_link() {
     const std::string once = secret();
     if (once.empty()) return {};
@@ -483,7 +616,7 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
             p[1].socket = client->wake.native(); p[1].want_read = true;
             if (!poll_sockets(p, 1000ms) || p[0].failed) break;
             if (p[1].readable) client->wake.drain();
-            if (stopping_) break;
+            if (stopping_ || (!local && lan_server_.stopping())) break;
         }
         bool alive = true;
         for (;;) {
@@ -504,6 +637,7 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
                     client->user = store_.user_of_token((*json)["token"].text());
                     if (client->user != 0) {
                         client->id = next_client_++;
+                        client->local = local;
                         client->device = Store::device_key((*json)["token"].text());
                         store_.touch_device(client->user, client->device, device_name(request.header("user-agent")));
                         const auto since = static_cast<std::uint64_t>(std::max<std::int64_t>(0, (*json)["since"].integer()));
@@ -515,7 +649,10 @@ void Node::serve_socket(Stream& stream, HttpReader& reader, const HttpHead& requ
                         const bool owner = store_.user(client->user)->owner;
                         Json h = Json::map({{"t", "hello"}, {"me", client->user}, {"peer", client->id}, {"owner", owner && local}, {"version", devlink::kProductVersion},
                             {"print", fingerprint()}, {"calls", calls}, {"d", sync}});
-                        if (owner && local) h.set("shares", shares_json());
+                        if (owner && local) {
+                            h.set("shares", shares_json());
+                            if (!start_note_.empty()) h.set("note", start_note_);
+                        }
                         hello = h.dump();
                     }
                 }
@@ -662,14 +799,14 @@ Json Node::handle(Client& client, const Json& r) {
         // « device » : le même compte sur un autre appareil. « invite » : une nouvelle personne.
         const bool device = op == "device";
         if (!device && !store_.user(me)->owner) return error_json("Seule la personne qui a installé LDEVLINK237 peut inviter.");
-        if (lan_port_.value == 0) return error_json("Aucun réseau local détecté. Connecte cet ordinateur au Wi-Fi ou à un partage de connexion, puis relance LDEVLINK237.");
+        if (lan_port_.value == 0) return error_json("Aucun réseau local détecté. Connecte cet ordinateur au Wi-Fi ou à un partage de connexion, puis réessaie dans quelques secondes.");
         const auto now = Clock::now();
         std::erase_if(invites_, [&](const auto& i) { return i.second.until < now; });
         if (invites_.size() >= 200) return error_json("Trop d'invitations en attente.");
         auto code = generate_invite_code();
         if (!code) return error_json(code.error());
         invites_[code.value().text] = device ? Invite{now + 10min, 1, me} : Invite{now + 24h, 30, 0};
-        return Json::map({{"ok", true}, {"code", code.value().text}, {"url", lan_origin() + "/#i=" + code.value().text}, {"print", fingerprint()}, {"hours", device ? 0 : 24}});
+        return Json::map({{"ok", true}, {"code", code.value().text}, {"url", lan_url() + "/#i=" + code.value().text}, {"print", fingerprint()}, {"hours", device ? 0 : 24}});
     }
     if (op == "logout") return outcome(store_.revoke_token(r["token"].text()));
     if (op == "remove") {
@@ -708,6 +845,7 @@ Json Node::handle(Client& client, const Json& r) {
         const auto share = shares_.find(r["share"].id());
         if (share == shares_.end()) return error_json("Ce partage est terminé.");
         if (!store_.member(share->second->conversation, me)) return error_json("Ce partage est terminé.");
+        if (lan_port_.value == 0) return error_json("Le réseau est coupé. Réessaie dans un instant.");
         auto url = share->second->gateway->open_url(me);
         if (!url) return error_json(url.error());
         return Json::map({{"ok", true}, {"url", url.value()}});
@@ -741,9 +879,12 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
     // Un port protégé ne s'ouvre jamais, quel que soit le chemin suivi : connu comme
     // sensible, le nôtre, ou tenu par un moteur de base de données même sur un
     // numéro inhabituel. Interroge le système : à appeler hors verrou.
+    std::uint16_t mine = 0, mine_lan = 0; // le port réseau peut changer : lu une fois sous verrou.
+    IpAddress address;
+    { std::lock_guard lock(mutex_); mine = local_port_.value; mine_lan = lan_port_.value; if (mine_lan != 0) address = lan_; }
     const auto protected_ports = [&](const std::vector<std::uint16_t>& ports) {
         std::set<std::uint16_t> out;
-        for (const auto p : ports) if (is_data_port(p) || p == local_port_.value || p == lan_port_.value) out.insert(p);
+        for (const auto p : ports) if (is_data_port(p) || p == mine || p == mine_lan) out.insert(p);
         if (auto found = scan_local_services({})) for (const auto& s : found.value()) if (s.kind == "data") out.insert(s.port);
         return out;
     };
@@ -752,7 +893,7 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         std::vector<std::uint16_t> own;
         {
             std::lock_guard lock(mutex_);
-            own = {local_port_.value, lan_port_.value};
+            own = {mine, mine_lan};
             for (const auto& [id, share] : shares_) own.push_back(share->gateway->port().value);
         }
         auto found = scan_local_services(own); // hors verrou : interroge le système.
@@ -768,14 +909,14 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
     if (op == "share.start") {
         const std::uint16_t port = port_of("port");
         const ConversationId conv = r["conv"].id();
-        if (port == 0 || port == local_port_.value || port == lan_port_.value) return error_json("Ce port ne peut pas être partagé.");
+        if (port == 0 || port == mine || port == mine_lan) return error_json("Ce port ne peut pas être partagé.");
         std::vector<std::uint16_t> also;
         for (const auto& p : r["also"].items()) if (const auto v = p.integer(); v > 0 && v < 65536 && also.size() < 32) also.push_back(static_cast<std::uint16_t>(v));
         auto asked = also;
         asked.push_back(port);
         const auto closed = protected_ports(asked);
         if (closed.count(port) != 0) return error_json("Ce port est celui d'une base de données ou d'un service sensible. Il reste sur ton ordinateur.");
-        if (lan_port_.value == 0) return error_json("Aucun réseau local détecté.");
+        if (mine_lan == 0) return error_json("Aucun réseau local détecté.");
         std::string name(r["name"].text().substr(0, 60));
         if (name.empty() || !valid_text(name)) name = "Application " + std::to_string(port);
         MessageId id = 0;
@@ -789,7 +930,7 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         share->conversation = conv;
         share->name = name;
         Gateway::Config g;
-        g.address = lan_;
+        g.address = address;
         g.identity = identity_;
         g.main_port = port;
         g.name = name;
@@ -848,7 +989,7 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         std::lock_guard lock(mutex_);
         const auto d = store_.disk();
         return Json::map({{"ok", true}, {"journal", d.journal}, {"files", d.files}, {"free", d.free}, {"data", transfer::path_to_utf8(config_.data)}, {"downloads", transfer::path_to_utf8(config_.downloads)},
-            {"port", local_port_.value}, {"lan", lan_origin()}, {"note", lan_note_}, {"open", static_cast<bool>(config_.open_folder)}, {"online", devlink::kOnlineEnabled}});
+            {"port", local_port_.value}, {"lan", lan_url()}, {"note", lan_note_}, {"restored", start_note_}, {"backup", backup_json()}, {"open", static_cast<bool>(config_.open_folder)}, {"online", devlink::kOnlineEnabled}});
     }
     if (op == "own.clean") { std::lock_guard lock(mutex_); return Json::map({{"ok", true}, {"freed", store_.clean()}}); }
     if (op == "own.open") { // deux dossiers connus, jamais un chemin venu de la page.
@@ -861,6 +1002,56 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         return Json::map({{"ok", true}});
     }
 
+    if (op == "own.link") {
+        // L'adresse a changé ou la personne a effacé son navigateur : elle retrouve SON compte.
+        const UserId who = r["user"].id();
+        std::lock_guard lock(mutex_);
+        const User* u = store_.user(who);
+        if (u == nullptr || u->removed || u->owner) return error_json("Personne introuvable.");
+        if (lan_port_.value == 0) return error_json(kNoNetwork);
+        std::erase_if(invites_, [&](const auto& i) { return i.second.until < Clock::now() || i.second.user == who; }); // le dernier lien donné est le seul valable.
+        if (invites_.size() >= 200) return error_json("Trop d'invitations en attente.");
+        auto code = generate_invite_code();
+        if (!code) return error_json(code.error());
+        invites_[code.value().text] = Invite{Clock::now() + 1h, 1, who};
+        return Json::map({{"ok", true}, {"code", code.value().text}, {"url", lan_url() + "/#i=" + code.value().text}, {"print", fingerprint()}});
+    }
+    if (op == "own.backup") {
+        if (config_.data.empty()) return error_json("Action impossible ici.");
+        std::string typed(r["place"].text());
+        std::erase(typed, '"'); // « Copier en tant que chemin » de Windows ajoute des guillemets.
+        fs::path place;
+        { std::lock_guard lock(mutex_); place = typed.empty() ? saving_.place : transfer::path_from_utf8(typed); }
+        if (auto fine = check_backup_place(config_.data, place); !fine) return error_json(fine.error()); // hors verrou : un disque réseau peut être lent.
+        std::lock_guard lock(mutex_);
+        if (saving_.running && saving_.place != place) return error_json("Une sauvegarde est en cours. Attends qu'elle se termine.");
+        if (saving_.place != place) saving_.at = 0;
+        saving_.place = place;
+        saving_.wanted = true;
+        saving_.error.clear();
+        keep_backup_settings();
+        wake_.notify_all();
+        return Json::map({{"ok", true}});
+    }
+    if (op == "own.backup.off") {
+        std::lock_guard lock(mutex_);
+        saving_.place.clear(); saving_.at = 0; saving_.wanted = false; saving_.error.clear();
+        if (!config_.data.empty()) keep_backup_settings();
+        return Json::map({{"ok", true}});
+    }
+    if (op == "own.restore") {
+        std::string typed(r["place"].text());
+        std::erase(typed, '"');
+        const fs::path chosen = transfer::path_from_utf8(typed);
+        if (auto fine = check_backup_place(config_.data, chosen); !fine) return error_json(fine.error());
+        const fs::path home = backup_home(chosen);
+        auto found = inspect_backup(home);
+        if (!found) return error_json(found.error());
+        if (r["go"].truthy()) return outcome(ask_restore(config_.data, home));
+        const auto& s = found.value();
+        return Json::map({{"ok", true}, {"owner", s.owner}, {"people", s.people}, {"messages", s.messages}, {"missing", s.missing}, {"last", s.last}});
+    }
+
     // Envoi direct de fichiers entre deux ordinateurs.
     if (op == "rx.start") {
         std::error_code ec;
@@ -869,7 +1060,7 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         Incoming* raw = in.get();
         transfer::ReceiverConfig c;
         c.folder = config_.downloads;
-        c.bind = lan_;
+        c.bind = address;
         c.accept = [raw](const transfer::Offer& offer) {
             std::unique_lock wait(raw->mutex);
             raw->offer = offer;
@@ -888,9 +1079,7 @@ Json Node::handle_owner(Client& client, const std::string& op, const Json& r) {
         return Json::map({{"ok", true}, {"ticket", text}, {"folder", transfer::path_to_utf8(config_.downloads)}});
     }
     if (op == "rx.stop") {
-        std::unique_ptr<Incoming> old;
-        { std::lock_guard lock(mutex_); old = std::move(incoming_); }
-        if (old) { { std::lock_guard w(old->mutex); old->closing = true; } old->answered.notify_all(); old->receiver->stop(); }
+        drop_incoming();
         return Json::map({{"ok", true}});
     }
     const auto progress_json = [](const transfer::Progress& p) {

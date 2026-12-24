@@ -44,6 +44,15 @@ Sur le même ordinateur, en version de débogage :
 
 L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre et la fermeture vers l'horloge ont été vérifiées à part. **La bulle d'alerte de Windows et le menu près de l'horloge n'ont pas été vérifiés à l'œil.**
 
+## Réseau qui change et sauvegarde (24 décembre 2026)
+
+| Suite | Ce qu'elle vérifie | Résultat |
+|---|---|---|
+| `resilience_test.mjs` | Coupure, retour et changement d'adresse ; partage qui suit ; lien de reconnexion ; sauvegarde, refus, restauration, refus d'écraser une autre suite, disque débranché ou abîmé | 66 contrôles, 0 échec |
+| `settings_test.mjs` | Avec les écrans de sauvegarde et de restauration | 181 contrôles, 0 échec |
+
+Les sept suites externes passent ensemble. L'adresse du réseau est simulée par un fichier : **un vrai changement de Wi-Fi n'a pas été essayé**, ni une vraie clé USB retirée pendant la copie.
+
 ## Défauts trouvés en testant, puis corrigés
 
 | Défaut | Conséquence | Correction |
@@ -62,6 +71,7 @@ L'essai de la fenêtre pilote l'intérieur de l'application. La barre de titre e
 | Avec une ancienne version de WebView2, la page rouverte n'avait plus de lien avec la fenêtre | Alertes Windows et thème de la barre de titre perdus | L'application le vérifie et rouvre la page, trois fois au plus |
 | Sur un petit téléphone, un texte agrandi faisait sortir la page « Données et stockage » de l'écran | Texte coupé à droite, vu d'abord par GitHub sous Linux | Les colonnes ne dépassent plus l'écran |
 | « Automatique » était coupé dans le choix du thème sur téléphone | Texte illisible | Choix empilés sur petit écran |
+| Quand l'adresse changeait, un invité ne pouvait plus retrouver son compte : son nom était « déjà pris » | Compte et messages perdus pour lui | Lien **Reconnecter** donné par l'hôte |
 | Aucun signe de coupure dans une conversation sur téléphone | On croyait le message parti | Bandeau « hors réseau » |
 
 Les ports cochés d'office étaient un vrai risque de sécurité : un débogueur ouvert permet d'exécuter du code sur l'ordinateur.

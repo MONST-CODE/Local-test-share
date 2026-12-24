@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../transfer/transfer.hpp"
+#include "backup.hpp"
 #include "gateway.hpp"
 #include "http.hpp"
 #include "store.hpp"
@@ -31,6 +32,8 @@ struct NodeConfig {
     IpAddress lan;                    // invalide = PLPT choisit l'interface privée.
     Port local_port{23700}, lan_port{23701}; // stables : l'appareil retrouve sa session.
     std::function<void(const std::filesystem::path&)> open_folder; // montre un dossier ; vide = bouton absent.
+    std::function<IpAddress()> find_lan; // tests : remplace la recherche de l'interface privée.
+    std::chrono::milliseconds watch_every{3000}; // surveillance du réseau.
     std::filesystem::path web;        // développement : fichiers web lus sur le disque.
 };
 
@@ -44,7 +47,8 @@ public:
     void stop();
     Port local_port() const { return local_port_; }
     Port lan_port() const { return lan_port_; }
-    const std::string& lan_note() const { return lan_note_; }
+    std::string lan_note() const { std::lock_guard lock(mutex_); return lan_note_; }
+    const std::string& start_note() const { return start_note_; } // restauration faite ou refusée.
     std::string lan_origin() const;           // vide sans réseau local.
     std::string fingerprint() const { return identity_ ? identity_->fingerprint() : std::string(); }
     // Lien à usage unique ouvrant la session de la personne qui a installé le nœud.
@@ -64,6 +68,13 @@ private:
     bool serve_file(Stream& stream, HttpReader& reader, const HttpHead& request);
     void serve_socket(Stream& stream, HttpReader& reader, const HttpHead& request, bool local);
     Json handle(Client& client, const Json& request);
+    std::string lan_url() const;                         // verrou tenu.
+    void watch();                                        // fil : suit les changements de réseau.
+    void move_to(const IpAddress& address);              // fil de surveillance seulement.
+    void drop_incoming();
+    void save_loop();                                    // fil : sauvegardes.
+    void keep_backup_settings();                         // verrou tenu.
+    Json backup_json() const;                            // verrou tenu.
     Json handle_owner(Client& client, const std::string& op, const Json& request);
     void changed();                                      // réveille tous les appareils ; verrou tenu.
     void push(const std::shared_ptr<Client>& client, const Json& event); // verrou tenu.
@@ -95,6 +106,11 @@ private:
     std::unique_ptr<Outgoing> outgoing_;
     HttpServer local_server_, lan_server_;
     std::atomic<bool> stopping_{false};
+    std::string start_note_;
+    struct Saving { std::filesystem::path place; std::int64_t at = 0; bool wanted = false, running = false; std::string error; } saving_;
+    std::atomic<std::uint64_t> saved_bytes_{0};
+    std::condition_variable wake_;                       // arrêt, ou sauvegarde demandée.
+    std::jthread watcher_, saver_;
 };
 
 struct WebAsset { std::string_view path, type, body; };

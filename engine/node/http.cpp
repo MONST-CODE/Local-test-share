@@ -459,6 +459,7 @@ std::string http_response(int status, std::string_view type, std::string_view bo
 // --- serveur ------------------------------------------------------------------------
 
 Result<Port> HttpServer::start(const IpAddress& address, Port port, std::shared_ptr<TlsIdentity> identity, Handler handler) {
+    stop_ = false; // le même serveur peut rouvrir ailleurs après stop().
     if (!identity && !address.is_loopback()) return fail<Port>(ErrorCode::PermissionDenied, "le réseau local exige HTTPS");
     auto made = Socket::create(TransportProtocol::Tcp, address.family);
     if (!made) return Result<Port>::failure(made.error());

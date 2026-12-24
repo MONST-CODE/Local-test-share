@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -145,7 +146,7 @@ int fail(const std::string& text) { std::fprintf(stderr, "Erreur : %s\n", text.c
 
 struct Options {
     std::vector<std::string> words;
-    fs::path data, web;
+    fs::path data, web, follow;
     IpAddress address, relay;
     Port relay_port{};
     unsigned port = 23700, streams = 4;
@@ -163,6 +164,16 @@ int serve(const Options& o) {
     config.local_port = Port{static_cast<std::uint16_t>(o.port)};
     config.lan_port = Port{static_cast<std::uint16_t>(o.port ? o.port + 1 : 0)};
     config.web = o.web;
+    if (!o.follow.empty()) {
+        config.find_lan = [file = o.follow] {
+            std::ifstream in(file);
+            std::string text;
+            in >> text;
+            auto ip = IpAddress::parse(text);
+            return ip ? ip.value() : IpAddress{};
+        };
+        config.watch_every = 200ms;
+    }
     config.open_folder = open_folder;
     node::Node node(config);
     if (auto started = node.start(); !started) return fail(started.error().message);
@@ -170,6 +181,7 @@ int serve(const Options& o) {
     std::printf("LDEVLINK237 est ouvert.\n\n  Sur cet ordinateur : %s\n", link.c_str());
     if (const auto origin = node.lan_origin(); !origin.empty()) std::printf("  Sur le réseau      : %s\n  Empreinte          : %s\n", origin.c_str(), node.fingerprint().c_str());
     else std::printf("  Réseau local       : %s\n", node.lan_note().c_str());
+    if (!node.start_note().empty()) std::printf("  Sauvegarde         : %s\n", node.start_note().c_str());
     std::printf("\nLe premier lien ouvre TON compte, une seule fois : ne l'envoie à personne.\nPour inviter, utilise « Inviter quelqu'un » dans l'application. Ctrl+C pour fermer.\n");
     std::fflush(stdout);
     if (o.browser) open_browser(link);
@@ -260,6 +272,7 @@ int run(const std::vector<std::string>& args) {
             else if (a == "--economie") o.economy = true;
             else if (a == "--oui") o.yes = true;
             else if (a == "--donnees" && more) o.data = from_utf8(args[++i]);
+            else if (a == "--suivre" && more) o.follow = from_utf8(args[++i]); // tests : adresse lue dans un fichier.
             else if (a == "--web" && more) o.web = from_utf8(args[++i]);
             else if (a == "--port" && more) o.port = static_cast<unsigned>(std::stoul(args[++i]));
             else if (a == "--flux" && more) o.streams = static_cast<unsigned>(std::stoul(args[++i]));

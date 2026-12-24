@@ -226,13 +226,31 @@ Result<void> Gateway::start() {
     const std::string id = random_id();
     if (id.empty()) return Result<void>::failure({ErrorCode::PlatformError, "aléa indisponible", "passerelle"});
     cookie_ = (config_.identity ? "__Host-ldv-" : "ldv-") + id.substr(0, 12);
-    auto bound = server_.start(config_.address, Port{0}, config_.identity, [this](Stream& stream, const IpAddress&) { serve(stream); });
+    std::lock_guard moving(moving_);
+    return listen(Port{0});
+}
+Result<void> Gateway::listen(Port wanted) {
+    const auto handler = [this](Stream& stream, const IpAddress&) { serve(stream); };
+    auto bound = server_.start(config_.address, wanted, config_.identity, handler);
+    if (!bound && wanted.value != 0) bound = server_.start(config_.address, Port{0}, config_.identity, handler);
     if (!bound) return Result<void>::failure(bound.error());
     std::lock_guard lock(mutex_);
     port_ = bound.value();
     return Result<void>::success();
 }
-void Gateway::stop() { server_.stop(); }
+void Gateway::stop() {
+    std::lock_guard moving(moving_);
+    closed_ = true;
+    server_.stop();
+}
+Result<void> Gateway::move(const IpAddress& address) {
+    std::lock_guard moving(moving_);
+    if (closed_) return Result<void>::success();
+    server_.stop();
+    if (!address.valid()) return Result<void>::success();
+    { std::lock_guard lock(mutex_); config_.address = address; }
+    return listen(port_);
+}
 
 Result<std::string> Gateway::open_url(std::uint64_t user) {
     const std::string ticket = random_id();

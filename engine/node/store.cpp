@@ -101,17 +101,7 @@ Result<void> Store::open(const fs::path& folder) {
     if (!lock) return refuse<void>(ErrorCode::InvalidState, "LDEVLINK237 est déjà ouvert avec ces données. Utilise la fenêtre ouverte, ou ferme-la d'abord.");
     folder_ = folder;
     const fs::path path = folder / "journal.jsonl";
-    std::uint64_t good = 0;
-    {
-        std::ifstream in(path, std::ios::binary);
-        std::string line;
-        while (std::getline(in, line)) {
-            if (in.eof()) break; // pas de fin de ligne : écriture interrompue, ignorée puis recouverte.
-            good += line.size() + 1;
-            const auto event = Json::parse(line);
-            if (!event || !apply(*event)) ++skipped_;
-        }
-    }
+    const std::uint64_t good = replay(path);
     auto file = transfer::RandomFile::open_write(path);
     if (!file) return Result<void>::failure(file.error());
     if (auto cut = file.value().resize(good); !cut) return cut;
@@ -120,6 +110,19 @@ Result<void> Store::open(const fs::path& folder) {
     journal_->file = std::move(file).value();
     journal_->end = good;
     return ok();
+}
+
+std::uint64_t Store::replay(const fs::path& path) {
+    std::uint64_t good = 0;
+    std::ifstream in(path, std::ios::binary);
+    std::string line;
+    while (std::getline(in, line)) {
+        if (in.eof()) break; // pas de fin de ligne : écriture interrompue, ignorée puis recouverte.
+        good += line.size() + 1;
+        const auto event = Json::parse(line);
+        if (!event || !apply(*event)) ++skipped_;
+    }
+    return good;
 }
 
 Result<void> Store::commit(const Json& event, bool durable) {
@@ -692,11 +695,34 @@ Store::Disk Store::disk() const {
     return d;
 }
 
-std::uint64_t Store::clean() {
-    if (folder_.empty()) return 0;
+std::set<std::uint64_t> Store::used_files() const {
     std::set<std::uint64_t> used;
     for (const auto& [id, m] : messages_) if (!m.deleted && m.file != 0) used.insert(m.file);
     for (const auto& [id, u] : users_) if (u.photo != 0) used.insert(u.photo);
+    return used;
+}
+
+Store::Snapshot Store::snapshot() const {
+    Snapshot out;
+    out.journal = journal_ ? journal_->end : 0;
+    for (const auto id : used_files()) if (const Attachment* f = file(id); f != nullptr && f->complete) out.files[id] = f->size;
+    return out;
+}
+
+Result<Store::Summary> Store::inspect(const fs::path& folder) {
+    Store s([] { return std::int64_t{0}; });
+    s.folder_ = folder;
+    if (s.replay(folder / "journal.jsonl") == 0) return refuse<Summary>(ErrorCode::NotFound, "Cette sauvegarde est vide ou abîmée.");
+    Summary out;
+    for (const auto& [id, u] : s.users_) { if (!u.removed) ++out.people; if (u.owner) out.owner = u.name; }
+    for (const auto& [id, m] : s.messages_) if (!m.deleted) { ++out.messages; out.last = std::max(out.last, m.at); }
+    for (const auto& [id, size] : s.snapshot().files) { std::error_code ec; if (const auto there = fs::file_size(s.file_path(id), ec); ec || there != size) ++out.missing; }
+    return Result<Summary>::success(std::move(out));
+}
+
+std::uint64_t Store::clean() {
+    if (folder_.empty()) return 0;
+    const auto used = used_files();
     std::uint64_t freed = 0;
     for (const auto& [id, f] : files_) {
         if (used.count(id) != 0) continue;

@@ -41,7 +41,9 @@ public:
     Gateway& operator=(const Gateway&) = delete;
     Result<void> start();
     void stop();
-    Port port() const { return port_; }
+    // L'ordinateur a changé de réseau : même partage, nouvelle adresse. Invalide = réseau perdu.
+    Result<void> move(const IpAddress& address);
+    Port port() const { std::lock_guard lock(mutex_); return port_; }
     std::uint16_t main_port() const { return config_.main_port; }
     // Adresse personnelle, valable une fois pendant une minute.
     Result<std::string> open_url(std::uint64_t user);
@@ -55,10 +57,13 @@ private:
     bool forward(Stream& stream, HttpReader& reader, HttpHead& request, std::uint16_t port, const std::string& path);
     std::uint64_t session_of(const HttpHead& request) const;
     std::string origin() const;
-    Config config_;
+    Result<void> listen(Port wanted); // moving_ tenu.
+    Config config_;           // seule l'adresse change, serveur arrêté et sous mutex_.
     Port port_{};
     std::string cookie_;
     mutable std::mutex mutex_;
+    std::mutex moving_;       // un seul arrêt ou déménagement à la fois.
+    bool closed_ = false;
     std::map<std::string, Pass> tickets_, sessions_;
     std::set<std::uint16_t> allowed_, wanted_;
     HttpServer server_;

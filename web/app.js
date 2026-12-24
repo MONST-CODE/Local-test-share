@@ -39,12 +39,13 @@ const join = async code => {
   if (r.need) return ask('/api/join', { code }, 'Bienvenue', 'Choisis le nom que les autres verront. Pas de numéro ni de mot de passe.');
   manual(r.err);
 };
+const claim = async once => { const r = await post('/api/claim', { once }); if (r.token) return enter(r.token); if (r.need) return ask('/api/claim', { once }, 'Bienvenue', 'Cet ordinateur va héberger ta messagerie. Choisis le nom que tes proches et ton équipe verront.'); manual(r.err); };
 const boot = async () => {
   const m = /^#(o|i)=(.+)$/.exec(location.hash);
   if (m) history.replaceState(null, '', '/'); // le secret ne reste pas dans la barre d'adresse.
-  if (token()) { start(); if (m?.[1] === 'i') toast('Tu es déjà connecté sur cet appareil.'); return; }
+  if (token()) { if (m?.[1] === 'o') S.once = m[2]; start(); if (m?.[1] === 'i') toast('Tu es déjà connecté sur cet appareil.'); return; }
   if (m?.[1] === 'i') return join(m[2]);
-  if (m?.[1] === 'o') { const r = await post('/api/claim', { once: m[2] }); if (r.token) return enter(r.token); if (r.need) return ask('/api/claim', { once: m[2] }, 'Bienvenue', 'Cet ordinateur va héberger ta messagerie. Choisis le nom que tes proches et ton équipe verront.'); return manual(r.err); }
+  if (m?.[1] === 'o') return claim(m[2]);
   manual();
 };
 
@@ -81,10 +82,12 @@ let audio, rang = 0; const chime = () => {
   try { audio ??= new AudioContext(); audio.resume?.(); const t = audio.currentTime + .02; for (const [f, d] of [[660, 0], [880, .09]]) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = f; g.gain.setValueAtTime(0, t + d); g.gain.linearRampToValueAtTime(.12, t + d + .012); g.gain.exponentialRampToValueAtTime(.0001, t + d + .22); o.connect(g).connect(audio.destination); o.start(t + d); o.stop(t + d + .25); } } catch { /* son indisponible */ }
 };
 link.addEventListener('event', ({ detail: e }) => {
-  if (e.t === 'hello') { S.me = e.me; S.owner = e.owner; S.peer = e.peer; S.print = e.print; S.version = e.version; S.shares = e.shares || []; absorb(e.d); S.calls.clear(); e.calls.forEach(c => S.calls.set(c.conv, c)); if (call && !e.calls.some(c => c.peers.some(p => p.peer === e.peer))) call.end(true); if (!ui) build(); draw(); flush(); return; }
+  if (e.t === 'hello') { S.me = e.me; S.owner = e.owner; S.peer = e.peer; S.print = e.print; S.version = e.version; S.shares = e.shares || []; absorb(e.d); S.calls.clear(); e.calls.forEach(c => S.calls.set(c.conv, c)); if (call && !e.calls.some(c => c.peers.some(p => p.peer === e.peer))) call.end(true); if (!ui) build(); draw(); flush(); if (e.note && !S.noted) { S.noted = true; toast(e.note); } return; }
+  if (e.t === 'net') { toast(!e.lan ? 'Réseau perdu. L’application marche sur cet ordinateur en attendant.' : e.moved ? 'Nouveau réseau : l’adresse a changé. Donne un nouveau lien à tes proches depuis leur conversation.' : 'Réseau retrouvé.'); S.tick?.(); return; }
+  if (e.t === 'saved') { if (e.asked) toast(e.ok ? 'Sauvegarde terminée et vérifiée' : 'La sauvegarde a échoué'); S.tick?.(); return; }
   if (e.t === 'sync') { absorb(e.d); draw(); return; }
   if (e.t === 'down') { S.online.clear(); draw(); return; }
-  if (e.t === 'bye') { link.close(); setToken(null); S.queue = []; saveQueue(); call?.end(true); ui = null; manual(e.why === 'removed' ? 'Ton compte a été retiré de ce groupe.' : 'Ta session a expiré sur cet appareil. Demande une nouvelle invitation.'); return; }
+  if (e.t === 'bye') { link.close(); setToken(null); S.queue = []; saveQueue(); call?.end(true); ui = null; if (S.once) { const o = S.once; S.once = null; return claim(o); } manual(e.why === 'removed' ? 'Ton compte a été retiré de ce groupe.' : 'Ta session a expiré sur cet appareil. Demande une nouvelle invitation.'); return; }
   if (e.t === 'online') { S.online = new Set(e.ids); draw(); return; }
   if (e.t === 'typing') { if (!S.typing.has(e.conv)) S.typing.set(e.conv, new Map()); const t = S.typing.get(e.conv); clearTimeout(t.get(e.user)); t.set(e.user, setTimeout(() => { t.delete(e.user); drawTyping(); drawSide(); }, 5000)); drawTyping(); drawSide(); return; }
   if (e.t === 'shares') { S.shares = e.list; for (const s of e.list) for (const w of s.wanted) if (!w.data && !S.shown.has(s.id + ':' + w.port)) { S.shown.add(s.id + ':' + w.port); if (S.tab !== 'code' || S.page !== 'apps') toast(`« ${s.name} » a besoin du port ${w.port}. Ouvre Code pour l’autoriser.`); } draw(); return; }
@@ -311,6 +314,7 @@ const group = () => { const t = h('input', { type: 'text', maxLength: 80, placeh
 const showCode = (head, text, r) => dialog(head, h('p.lead', null, text), qr(r.url), h('p.ticket', null, r.code), h('.acts', null, btn('Copier le lien', () => copy(r.url), '', 'copy'), navigator.share && btn('Envoyer', () => navigator.share({ url: r.url }).catch(() => {}), 'q')), h('details', null, h('summary', null, 'Le téléphone affiche un avertissement ?'), h('p.lead', null, 'C’est normal : la liaison est chiffrée, mais le certificat est créé par ton ordinateur et non par une autorité. Choisis « Paramètres avancés », puis « Continuer ». Pour vérifier, compare l’empreinte du certificat :'), h('p.ticket', null, r.print.match(/.{1,4}/g).join(' '))));
 const invite = async () => { const r = await run('invite'); if (r.url) showCode('Inviter quelqu’un', 'La personne se connecte au même Wi-Fi que toi, puis scanne ce code avec l’appareil photo. Il est valable 24 heures.', r); };
 const device = async () => { const r = await run('device'); if (r.url) showCode('Ajouter mon téléphone', 'Scanne ce code avec ton autre appareil. Il ouvre TON compte : ne l’envoie à personne. Valable 10 minutes, une seule fois.', r); };
+const relink = async o => { const r = await run('own.link', { user: o.id }); if (r.url) showCode('Nouveau lien pour ' + o.name, `Il ouvre le compte de ${o.name}, avec ses messages. Ne l’envoie qu’à cette personne. Valable une heure, une seule fois.`, r); };
 const details = id => {
   const c = S.convs.get(id); if (!c) return; const mine = c.members.find(m => m.id === S.me), o = other(c), act = (ic, t, f, d) => h('button', { type: 'button', class: d ? 'd' : '', onclick: () => { dl.close(); f(); } }, icon(ic), t);
   const members = c.group && h('div', null, c.members.map(m => h('.line', null, avu(user(m.id), 's', S.online.has(m.id)), h('.g', null, user(m.id).name + (m.id === S.me ? ' (toi)' : ''), m.admin && h('small', null, 'Administrateur')), mine?.admin && m.id !== S.me && ib('more', 'Gérer ' + user(m.id).name, () => { dl.close(); const d = dialog(user(m.id).name, h('.menu', null, h('button', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: m.id, on: true, admin: !m.admin }); } }, icon('people'), m.admin ? 'Retirer le rôle d’administrateur' : 'Nommer administrateur'), h('button.d', { type: 'button', onclick: () => { d.close(); run('group.member', { conv: id, user: m.id, on: false }); } }, icon('x'), 'Retirer du groupe'))); }))));
@@ -320,6 +324,7 @@ const details = id => {
   const dl = dialog(title(c), o && h('.idc', null, avu(o, 'l', S.online.has(o.id)), o.about && h('p', null, o.about)), members, h('.menu', null, act(c.muted ? 'bell' : 'quiet', c.muted ? 'Réactiver les notifications' : 'Mettre en silence', () => run('mute', { conv: id, on: !c.muted }, c.muted ? 'Notifications réactivées' : 'Conversation en silence')), !o?.gone && act('video', 'Appel vidéo', () => dial(id, true)), S.owner && !o?.gone && act('screen', 'Partager une application', () => shareTo(id)), act('find', 'Rechercher ici', () => { const t = h('input', { type: 'search', placeholder: 'Mot ou nom de fichier' }), out = h('div'), d = dialog('Rechercher dans ' + title(c), t, out); t.oninput = async () => { const r = await link.ask('search', { conv: id, q: t.value }); if (r.msgs) out.replaceChildren(...(r.msgs.length ? r.msgs.map(m => h('button.row', { type: 'button', onclick: () => { d.close(); jump(m.id); } }, h('.b', null, h('.n', null, h('b', null, user(m.from).name), h('time', null, day(m.at, true))), h('.p', null, h('span', null, gist(m)))))) : [h('p.lead', null, t.value.length > 1 ? 'Rien trouvé.' : '')])); }; t.focus(); }),
     c.group && mine?.admin && [act('people', 'Ajouter quelqu’un', add), act('edit', 'Renommer', rename)], c.group && act('x', 'Quitter le groupe', () => sure('Quitter « ' + c.title + ' » ?', 'Tu ne verras plus ses messages.', 'Quitter', () => run('group.member', { conv: id, user: S.me, on: false })), true),
     o && !o.gone && act('lock', S.blocked.has(o.id) ? 'Débloquer ' + o.name : 'Bloquer ' + o.name, () => run('block', { user: o.id, on: !S.blocked.has(o.id) }, S.blocked.has(o.id) ? 'Débloqué' : 'Bloqué').then(() => { S.blocked.has(o.id) ? S.blocked.delete(o.id) : S.blocked.add(o.id); }), !S.blocked.has(o.id)),
+    o && !o.gone && S.owner && act('phone', 'Reconnecter ' + o.name, () => relink(o)),
     o && !o.gone && me().owner && act('bin', 'Retirer ' + o.name + ' de LDEVLINK237', () => sure('Retirer ' + o.name + ' ?', 'Tous ses appareils seront déconnectés. Les messages déjà envoyés restent.', 'Retirer', () => run('remove', { user: o.id }, o.name + ' a été retiré')), true)));
 };
 // ---- paramètres ------------------------------------------------------------------------
