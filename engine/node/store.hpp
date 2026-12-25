@@ -36,6 +36,8 @@ inline constexpr std::size_t kMaxMembers = 256;
 inline constexpr std::uint64_t kMaxFileBytes = std::uint64_t{4} << 30; // 4 Gio par pièce jointe.
 
 inline constexpr std::size_t kMaxAboutBytes = 400;
+inline constexpr std::size_t kMaxPollText = 800;       // question ou choix, en octets.
+inline constexpr std::size_t kMaxPollOptions = 10;
 inline constexpr std::size_t kMaxStatusBytes = 1500;
 inline constexpr std::size_t kMaxStatuses = 30;       // par personne, en même temps.
 inline constexpr std::uint64_t kMaxStatusPhoto = std::uint64_t{4} << 20;
@@ -43,7 +45,6 @@ inline constexpr std::int64_t kStatusMs = 24LL * 3600 * 1000;
 inline constexpr std::size_t kMaxPhotoBytes = 40000; // une photo de profil arrive dans un seul message.
 inline constexpr std::size_t kMaxPins = 20;           // messages épinglés par conversation.
 inline constexpr std::size_t kMaxSaved = 1000;        // messages enregistrés par personne.
-inline constexpr std::size_t kMaxPollOptions = 10;
 inline constexpr std::int64_t kMinTtlMs = 5000, kMaxTtlMs = 31LL * 24 * 3600 * 1000; // messages éphémères.
 
 struct Device {              // un appareil connecté au compte.
@@ -91,7 +92,7 @@ struct Message {
     ConversationId conversation = 0;
     UserId sender = 0;       // 0 = information du système.
     std::string client_id;   // choisi par l'appareil : un renvoi ne crée pas de doublon.
-    std::string kind;        // text, code, file, share, feedback, call, info
+    std::string kind;        // text, code, file, poll, share, feedback, call, info
     std::string text;
     MessageId reply = 0;
     std::uint64_t file = 0;
@@ -99,7 +100,7 @@ struct Message {
     std::int64_t at = 0, edited = 0;
     bool deleted = false;
     std::map<std::string, std::set<UserId>> reactions;
-    std::map<UserId, std::vector<int>> votes; // sondage : choix de chaque personne.
+    std::map<UserId, std::uint32_t> votes; // sondage : un bit par choix coché.
     std::int64_t ttl = 0;                      // effacé à at + ttl.
     std::uint64_t rev = 0;
 };
@@ -188,10 +189,10 @@ public:
     Result<void> edit(UserId actor, MessageId id, std::string_view text, std::string_view device = {});
     Result<void> erase(UserId actor, MessageId id);
     Result<void> react(UserId actor, MessageId id, std::string_view emoji, bool on);
+    Result<void> vote(UserId actor, MessageId id, std::int64_t option, bool on);
+    Result<void> close_poll(UserId actor, MessageId id);
     Result<void> mark_read(UserId user, ConversationId conversation, MessageId upto);
     Result<void> pin(UserId actor, MessageId id, bool on);
-    Result<void> vote(UserId actor, MessageId id, const std::vector<int>& options);
-    Result<void> close_poll(UserId actor, MessageId id);
     Result<MessageId> forward(UserId actor, MessageId id, ConversationId to, std::string_view client_id);
     // Messages éphémères échus : effacés pour tout le monde. Rend leur nombre.
     std::size_t expire_messages();

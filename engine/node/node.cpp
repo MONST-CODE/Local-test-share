@@ -763,12 +763,6 @@ Json Node::handle(Client& client, const Json& r) {
     if (op == "save") return outcome(store_.save(me, r["msg"].id(), r["on"].truthy()));
     if (op == "saved") return Json::map({{"ok", true}, {"msgs", store_.saved(me)}});
     if (op == "conf") return outcome(store_.configure(me, conv, r));
-    if (op == "vote") {
-        std::vector<int> picked;
-        for (const auto& o : r["opts"].items()) { if (picked.size() > kMaxPollOptions) break; picked.push_back(static_cast<int>(o.integer(-1))); }
-        return outcome(store_.vote(me, r["msg"].id(), picked));
-    }
-    if (op == "poll.close") return outcome(store_.close_poll(me, r["msg"].id()));
     if (op == "forward") {
         const auto cid = r["cid"].text();
         if (cid.empty() || cid.size() > 40 || r["convs"].items().empty() || r["convs"].items().size() > 10) return error_json("Choisis de 1 à 10 conversations.");
@@ -788,6 +782,8 @@ Json Node::handle(Client& client, const Json& r) {
     if (op == "secret.accept") return outcome(store_.accept_secret(me, conv, client.device.substr(0, 16), r["key"].text()));
     if (op == "delete") return outcome(store_.erase(me, r["msg"].id()));
     if (op == "react") return outcome(store_.react(me, r["msg"].id(), r["emoji"].text(), r["on"].truthy()));
+    if (op == "poll.vote") return outcome(store_.vote(me, r["msg"].id(), r["option"].integer(-1), r["on"].truthy()));
+    if (op == "poll.close") return outcome(store_.close_poll(me, r["msg"].id()));
     if (op == "history") return Json::map({{"ok", true}, {"msgs", store_.history(me, conv, r["before"].id(), 50)}});
     if (op == "search") return Json::map({{"ok", true}, {"msgs", store_.search(me, conv, r["q"].text(), 60)}});
     if (op == "direct") {

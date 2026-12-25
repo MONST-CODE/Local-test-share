@@ -362,11 +362,11 @@ fun Bubble(hub: Hub, c: Conv, m: Msg, act: (Msg) -> Unit) {
 
 @Composable
 fun Poll(hub: Hub, m: Msg) {
-    val opts = m.meta.optJSONArray("opts"); val closed = m.meta.optBoolean("closed")
+    val opts = m.meta.optJSONArray("options"); val closed = m.meta.optInt("closed") != 0
     val total = m.votes.values.flatten().toSet().size; val voted = m.votes.values.any { hub.me in it }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(m.text, fontWeight = FontWeight.SemiBold)
-        Text((if (closed) "Sondage clos" else if (m.meta.optBoolean("multi")) "Plusieurs réponses possibles" else "Une seule réponse") + " · $total votant" + if (total > 1) "s" else "", fontSize = 12.sp, color = Color.Gray)
+        Text((if (closed) "Sondage clos" else if (m.meta.optInt("multi") != 0) "Plusieurs réponses possibles" else "Une seule réponse") + " · $total votant" + if (total > 1) "s" else "", fontSize = 12.sp, color = Color.Gray)
         for (i in 0 until (opts?.length() ?: 0)) {
             val n = m.votes[i]?.size ?: 0; val pct = if (total > 0) n * 100 / total else 0
             OutlinedButton({ hub.vote(m, i) }, Modifier.fillMaxWidth(), enabled = !closed) {

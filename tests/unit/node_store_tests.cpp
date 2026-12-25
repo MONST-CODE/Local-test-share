@@ -285,10 +285,10 @@ void features() {
         // sondage
         Store::Draft d = text(g, "p", "Quel jour ?"); d.kind = "poll";
         CHECK(!s.post(a, d)); // sans réponses
-        d.meta = Json::map({{"opts", Json::list().push("Lundi").push("Mardi").push("Mercredi")}}); poll = s.post(a, d).value();
-        CHECK(s.vote(b, poll, {1}) && !s.vote(b, poll, {0, 1}) && !s.vote(b, poll, {7}) && !s.vote(c, poll, {0}));
-        CHECK(s.to_json(*s.message(poll))["votes"]["1"].items().size() == 1);
-        CHECK(!s.close_poll(b, poll) && s.close_poll(a, poll) && !s.vote(b, poll, {0}));
+        d.meta = Json::map({{"options", Json::list().push("Lundi").push("Mardi").push("Mercredi")}}); poll = s.post(a, d).value();
+        CHECK(s.vote(b, poll, 1, true) && !s.vote(b, poll, 7, true) && !s.vote(c, poll, 0, true));
+        CHECK(s.to_json(*s.message(poll))["votes"].items()[1].items().size() == 1);
+        CHECK(!s.close_poll(b, poll) && s.close_poll(a, poll) && !s.vote(b, poll, 0, true));
         // transfert : mêmes octets, pas de copie ; le fichier survit à la suppression de l'original
         const auto f = s.declare_file(b, g, "plan.pdf", "application/pdf", 4).value();
         { std::vector<std::uint8_t> raw{'P', 'L', 'A', 'N'}; CHECK(s.file_key(f) && Vault::crypt(*s.file_key(f), 0, raw)); std::ofstream(s.file_path(f), std::ios::binary).write(reinterpret_cast<const char*>(raw.data()), 4); }
@@ -334,7 +334,7 @@ void features() {
         Store s(clock_ms);
         CHECK(s.open(dir) && s.skipped_lines() == 0);
         CHECK(s.conversation(g)->pins.size() == 1 && s.conversation(g)->locked && s.conversation(ab)->ttl == 5000 && s.conversation(sec)->secret);
-        CHECK(s.message(poll)->meta["closed"].truthy() && s.message(poll)->votes.at(b) == std::vector<int>{1} && s.user(b)->saved.count(m1) == 1);
+        CHECK(s.message(poll)->meta["closed"].truthy() && s.message(poll)->votes.at(b) == 2U && s.user(b)->saved.count(m1) == 1);
         CHECK(s.conversation(sec)->members.at(b).device == "fedcba9876543210");
         // le fichier transféré se relit en clair à travers sa clé
         const auto id = s.message(fwd)->file; const auto k = s.file_key(id);
@@ -345,10 +345,50 @@ void features() {
     }
     std::error_code ec; fs::remove_all(dir, ec);
 }
+
+void polls() {
+    const fs::path dir = temporary();
+    UserId a = 0, b = 0, c = 0; ConversationId g = 0; MessageId one = 0, many = 0;
+    const auto draft = [&](const char* cid, const char* body, std::vector<std::string> options, int multi = 0) {
+        Store::Draft d; d.conversation = g; d.client_id = cid; d.kind = "poll"; d.text = body;
+        Json list = Json::list(); for (const auto& o : options) list.push(o);
+        d.meta = Json::map({{"options", list}, {"multi", multi}, {"closed", 1}, {"pirate", "x"}});
+        return d;
+    };
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir));
+        a = s.add_user("Awa", true).value(); b = s.add_user("Boris", false).value(); c = s.add_user("Chantal", false).value();
+        g = s.create_group(a, "Cours", {b}).value();
+        CHECK(!s.post(a, draft("1", "Jour ?", {"Lundi"})) && !s.post(a, draft("2", "Jour ?", {"Lundi", " Lundi "})) && !s.post(a, draft("3", "Jour ?", {"Lundi", " "})) && !s.post(a, draft("4", " ", {"A", "B"})));
+        CHECK(!s.post(a, draft("5", "Jour ?", {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11"})) && !s.post(a, draft("6", "Jour ?", {"A", std::string(801, 'x')})) && !s.post(a, draft("7", std::string(801, 'x').c_str(), {"A", "B"})) && !s.post(c, draft("8", "Jour ?", {"A", "B"})));
+        one = s.post(a, draft("9", "Jour ?", {"Lundi", "Mardi"})).value(); many = s.post(b, draft("10", "Quoi ?", {"Riz", "Ndolé", "Eru"}, 1)).value();
+        CHECK(!s.message(one)->meta["closed"].truthy() && s.message(one)->meta["pirate"].is_null() && !s.message(one)->meta["multi"].truthy()); // on ne publie pas un sondage déjà clos.
+        const auto picks = [&](MessageId id, UserId who) { const auto& v = s.message(id)->votes; const auto it = v.find(who); return it == v.end() ? 0U : it->second; };
+        CHECK(s.vote(a, one, 0, true) && picks(one, a) == 1 && s.vote(a, one, 1, true) && picks(one, a) == 2 && s.vote(b, one, 1, true)); // un seul choix : le nouveau remplace.
+        const auto rev = s.rev();
+        CHECK(s.vote(a, one, 1, true) && s.vote(a, one, 0, false) && s.rev() == rev); // renvoi sans effet.
+        CHECK(!s.vote(c, one, 0, true) && !s.vote(a, one, 2, true) && !s.vote(a, one, -1, true) && !s.vote(a, one, 64, true) && !s.vote(a, 999, 0, true));
+        CHECK(s.vote(a, many, 0, true) && s.vote(a, many, 2, true) && picks(many, a) == 5 && s.vote(a, many, 0, false) && picks(many, a) == 4);
+        const auto plain = s.post(a, text(g, "11", "Bonjour")).value();
+        CHECK(!s.vote(a, plain, 0, true) && !s.close_poll(a, plain) && !s.edit(a, one, "Autre question"));
+        CHECK(!s.close_poll(b, one) && !s.close_poll(c, one) && s.close_poll(a, many) && s.close_poll(a, one) && s.close_poll(a, one) && !s.vote(b, one, 0, true) && !s.vote(a, one, 1, false)); // l'administratrice clôt aussi celui de Boris.
+        const auto late = s.add_user("Didier", false).value();
+        CHECK(s.set_member(a, g, late, true, false) && !s.vote(late, many, 0, true));
+    }
+    {
+        Store s(clock_ms);
+        CHECK(s.open(dir) && s.skipped_lines() == 0 && s.message(one)->votes.size() == 2 && s.message(one)->meta["closed"].truthy() && s.message(many)->votes.at(a) == 4);
+        const auto sent = s.history(b, g, 0, 50).dump();
+        CHECK(sent.find("\"votes\":[[],[" + std::to_string(a) + "," + std::to_string(b) + "]]") != std::string::npos);
+        CHECK(s.erase(a, one) && s.message(one)->votes.empty() && !s.vote(b, one, 0, true));
+    }
+    std::error_code ec; fs::remove_all(dir, ec);
+}
 } // namespace
 
 int main() {
-    json(); messaging(); files(); settings(); durability(); statuses(); features();
-    std::printf("node_store: 7 cases, %d checks, %d failures\n", checks, failures);
+    json(); messaging(); files(); settings(); durability(); statuses(); polls(); features();
+    std::printf("node_store: 8 cases, %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

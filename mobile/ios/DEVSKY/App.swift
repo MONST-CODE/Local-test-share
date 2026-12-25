@@ -403,7 +403,7 @@ struct PollView: View {
     @EnvironmentObject var hub: Hub
     let m: Msg
     var body: some View {
-        let opts = m.meta["opts"] as? [String] ?? [], closed = m.meta.bool("closed")
+        let opts = m.meta["options"] as? [String] ?? [], closed = m.meta.bool("closed")
         let total = Set(m.votes.values.flatMap { $0 }).count, voted = m.votes.values.contains { $0.contains(hub.me) }
         VStack(alignment: .leading, spacing: 6) {
             Text(m.text).font(.headline)

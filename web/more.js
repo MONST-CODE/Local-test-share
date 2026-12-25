@@ -1,5 +1,5 @@
 // DEVSKY — web/more.js — fenêtres secondaires, chargées au premier usage :
-// transférer, sondage, messages enregistrés, épingles, lecture, émojis, messages
+// transférer, messages enregistrés, épingles, lecture, émojis, messages
 // éphémères, réglages de groupe, vérification d'une conversation secrète.
 import { h, icon, ib, btn, dialog, day, hour, uid, flip, toast } from './kit.js';
 
@@ -17,15 +17,6 @@ export const make = ctx => {
     find.oninput = () => picks.forEach(([, r]) => { r.hidden = !r.dataset.t.includes(find.value.trim().toLowerCase()); });
     const go1 = btn('Transférer', async () => { const convs = picks.filter(p => p[0].checked).map(p => p[0].conv); if (!convs.length) return toast('Choisis au moins une conversation.'); if (convs.length > 10) return toast('10 conversations au plus.'); go1.disabled = true; const r = await run('forward', { msg: m.id, convs, cid: uid() }, convs.length > 1 ? 'Transféré dans ' + convs.length + ' conversations' : 'Transféré'); go1.disabled = false; if (!r.err) d.close(); }, '', 'fwd');
     const d = dialog('Transférer', h('.quote', null, h('b', null, user(m.from).name), h('span', null, gist(m))), find, all.length ? box : h('p.lead', null, 'Aucune autre conversation.'), go1); find.focus();
-  };
-
-  const poll = conv => {
-    const q = h('input', { type: 'text', maxLength: 300, placeholder: 'On se retrouve quand ?' }), list = h('.stack'), multi = h('input', { type: 'checkbox' });
-    const add = v => { if (list.children.length >= 10) return; const i = h('input', { type: 'text', maxLength: 100, value: v || '', placeholder: 'Réponse ' + (list.children.length + 1), 'aria-label': 'Réponse ' + (list.children.length + 1) }); list.append(i); more.hidden = list.children.length >= 10; return i; };
-    const more = btn('Ajouter une réponse', () => add()?.focus(), 'q', 'plus'); add(); add();
-    const d = dialog('Nouveau sondage', h('label.f', null, 'Question', q), h('div', null, h('b', null, 'Réponses'), list), more, h('label.tick', null, multi, h('span', null, 'Plusieurs réponses possibles')),
-      btn('Envoyer le sondage', () => { const opts = [...list.children].map(i => i.value.trim()).filter(Boolean); if (!q.value.trim()) return q.focus(); if (opts.length < 2) return toast('Il faut au moins deux réponses.'); enqueue({ conv, kind: 'poll', text: q.value.trim(), meta: { opts, multi: multi.checked } }); d.close(); }, '', 'poll'));
-    q.focus();
   };
 
   const saved = async () => {
@@ -76,5 +67,5 @@ export const make = ctx => {
       act(c.muted ? 'bell' : 'quiet', c.muted ? 'Réactiver les notifications' : 'Mettre en silence', () => run('mute', { conv: c.id, on: !c.muted })),
       c.unread > 0 && act('read', 'Marquer comme lu', () => { const l = [...(S.msgs.get(c.id)?.keys() || [])]; if (l.length) run('read', { conv: c.id, upto: Math.max(...l) }); })));
   };
-  return { forward, poll, saved, pins, info, emoji, timer, group, verify, place };
+  return { forward, saved, pins, info, emoji, timer, group, verify, place };
 };

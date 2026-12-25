@@ -50,7 +50,7 @@ fun parseMsg(j: JSONObject): Msg {
         j.optLong("reply"), j.has("edited"), j.optJSONObject("meta") ?: JSONObject(),
         f?.let { FileRef(it.getLong("id"), it.optString("name"), it.optString("mime"), it.optLong("size")) },
         j.optJSONObject("react")?.lists() ?: emptyMap(),
-        j.optJSONObject("votes")?.lists()?.mapKeys { it.key.toInt() } ?: emptyMap(), j.optLong("ttl"))
+        j.optJSONArray("votes")?.let { a -> (0 until a.length()).associateWith { a.optJSONArray(it).longs() } } ?: emptyMap(), j.optLong("ttl"))
 }
 
 class Hub(context: Context) {
@@ -218,7 +218,7 @@ class Hub(context: Context) {
         queue.add(p); flush()
     }
     fun poll(conv: Long, question: String, options: List<String>, multi: Boolean) {
-        queue.add(Pending(uid(), conv, "poll", question, 0, JSONObject().put("opts", JSONArray(options)).put("multi", multi))); flush()
+        queue.add(Pending(uid(), conv, "poll", question, 0, JSONObject().put("options", JSONArray(options)).put("multi", if (multi) 1 else 0))); flush()
     }
     private val flying = HashSet<String>()
     fun flush() {
@@ -240,9 +240,9 @@ class Hub(context: Context) {
     fun markRead(conv: Long) { val c = convs[conv] ?: return; if (c.unread == 0) return; thread(conv).lastOrNull()?.let { ask("read", JSONObject().put("conv", conv).put("upto", it.id)) } }
     fun react(m: Msg, emoji: String) = ask("react", JSONObject().put("msg", m.id).put("emoji", emoji).put("on", m.react[emoji]?.contains(me) != true))
     fun vote(m: Msg, i: Int) {
-        val mine = m.votes.filterValues { me in it }.keys
-        val picked = if (m.meta.optBoolean("multi")) (if (i in mine) mine - i else mine + i) else if (i in mine) emptySet() else setOf(i)
-        ask("vote", JSONObject().put("msg", m.id).put("opts", JSONArray(picked.toList())))
+        // Le nœud gère le choix unique : un nouveau vote remplace l'ancien.
+        val mine = m.votes[i]?.contains(me) == true
+        ask("poll.vote", JSONObject().put("msg", m.id).put("option", i).put("on", !mine))
     }
     fun openSecret(user: Long, done: (Long?) -> Unit) {
         val pub = runCatching { secret.newKey() }.getOrElse { done(null); return }

@@ -38,7 +38,7 @@ func parseMsg(_ j: JSON) -> Msg {
     return Msg(id: j.int("id"), conv: j.int("conv"), from: j.int("from"), at: j.int("at"), rev: j.int("rev"), kind: j["kind"] as? String ?? "text", text: j.str("text"),
                del: j.bool("del"), reply: j.int("reply"), edited: j["edited"] != nil, meta: j.map("meta") ?? [:],
                file: f.map { FileRef(id: $0.int("id"), name: $0.str("name"), mime: $0.str("mime"), size: $0.int("size")) },
-               react: lists(j.map("react")), votes: lists(j.map("votes")).reduce(into: [:]) { $0[Int($1.key) ?? -1] = $1.value }, ttl: j.int("ttl"))
+               react: lists(j.map("react")), votes: j.list("votes").enumerated().reduce(into: [:]) { $0[$1.offset] = ($1.element as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.int64Value } }, ttl: j.int("ttl"))
 }
 
 @MainActor
@@ -222,7 +222,7 @@ final class Hub: ObservableObject {
         flush()
     }
     func poll(_ conv: Int64, _ question: String, _ options: [String], multi: Bool) {
-        queue.append(Pending(cid: uid(), conv: conv, kind: "poll", text: question, reply: 0, meta: ["opts": options, "multi": multi])); flush()
+        queue.append(Pending(cid: uid(), conv: conv, kind: "poll", text: question, reply: 0, meta: ["options": options, "multi": multi ? 1 : 0])); flush()
     }
     func flush() {
         for q in queue where q.err == nil && !flying.contains(q.cid) {
@@ -248,9 +248,9 @@ final class Hub: ObservableObject {
     }
     func react(_ m: Msg, _ emoji: String) { ask("react", ["msg": m.id, "emoji": emoji, "on": !(m.react[emoji]?.contains(me) ?? false)]) }
     func vote(_ m: Msg, _ i: Int) {
-        let mine = Set(m.votes.filter { $0.value.contains(me) }.keys)
-        let picked: Set<Int> = m.meta.bool("multi") ? (mine.contains(i) ? mine.subtracting([i]) : mine.union([i])) : (mine.contains(i) ? [] : [i])
-        ask("vote", ["msg": m.id, "opts": Array(picked)])
+        // Le nœud gère le choix unique : un nouveau vote remplace l'ancien.
+        let mine = m.votes[i]?.contains(me) ?? false
+        ask("poll.vote", ["msg": m.id, "option": i, "on": !mine])
     }
     func openSecret(_ user: Int64, _ done: @escaping (Int64?) -> Void) {
         guard let pub = try? Secret.newKey() else { return done(nil) }

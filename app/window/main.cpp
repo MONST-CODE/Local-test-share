@@ -263,10 +263,23 @@ struct App {
         view->ExecuteScript(L"!!(window.chrome&&window.chrome.webview)", told_us.Get());
     }
     bool ours(const std::wstring& url) const { return url.starts_with(origin + L"/"); }
+    // Rangée près de l'horloge, la page reçoit encore les messages et prévient. Le moteur
+    // lui retire sinon sa priorité : sur un PC chargé, elle pouvait ne plus répondre du tout.
+    static void keep_awake() {
+        const wchar_t* const name = L"WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+        const std::wstring wanted = L"--disable-renderer-backgrounding";
+        std::wstring now;
+        if (const DWORD size = GetEnvironmentVariableW(name, nullptr, 0); size > 0) {
+            now.resize(size);
+            now.resize(GetEnvironmentVariableW(name, now.data(), size));
+        }
+        if (now.find(wanted) == std::wstring::npos) SetEnvironmentVariableW(name, (now.empty() ? wanted : now + L" " + wanted).c_str());
+    }
     bool create() {
         const HMODULE loader = LoadLibraryExW(L"WebView2Loader.dll", nullptr, LOAD_LIBRARY_SEARCH_APPLICATION_DIR);
         const auto make = loader ? reinterpret_cast<CreateEnvironment>(reinterpret_cast<void*>(GetProcAddress(loader, "CreateCoreWebView2EnvironmentWithOptions"))) : nullptr;
         if (make == nullptr) return false;
+        keep_awake();
         auto done = callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, HRESULT, ICoreWebView2Environment*>(IID_ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler, [this](HRESULT hr, ICoreWebView2Environment* e) -> HRESULT {
             if (over) return S_OK;
             if (FAILED(hr) || e == nullptr) { use_browser(); return S_OK; }

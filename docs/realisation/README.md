@@ -27,6 +27,7 @@ Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la me
 - photos, messages vocaux, fichiers ;
 - appels audio et vidéo ;
 - **statuts de 24 heures** : texte ou photo, choix de qui les voit, liste des vues, réponse en message privé ;
+- **sondages** : deux à dix choix, une ou plusieurs réponses, votes en direct, clôture ;
 - fonctionnement hors réseau : un message écrit sans connexion part seul au retour.
 - épingles, sondages, transfert, messages enregistrés, messages éphémères, groupes d'annonces ;
 - mise en forme du texte (**gras**, __italique__, ~~barré~~, `code`, ||masqué||, citations) ;
@@ -37,6 +38,10 @@ Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la me
 | Les statuts au-dessus des conversations | Un statut ouvert sur téléphone |
 |---|---|
 | ![Bande des statuts](captures/31-statuts-liste.png) | ![Statut photo](captures/36-statut-telephone.png) |
+
+| Créer un sondage | Voter dans la conversation |
+|---|---|
+| ![Nouveau sondage](captures/50-sondage-nouveau.png) | ![Sondage sur téléphone](captures/52-sondage-390-clair.png) |
 
 **Paramètres**, en cliquant sur son profil :
 

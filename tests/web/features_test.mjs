@@ -1,5 +1,5 @@
 // DEVSKY — tests/web/features_test.mjs — les fonctions inspirées de Telegram et
-// Discord, dans un vrai navigateur : mise en forme, sondage, épingle, transfert,
+// Discord, dans un vrai navigateur : mise en forme, épingle, transfert,
 // messages enregistrés, et une conversation secrète réellement chiffrée par WebCrypto.
 //
 //   node tests/web/features_test.mjs <DEVSKY.exe> [dossier de captures]
@@ -29,18 +29,11 @@ try {
   ok(await awa.js(`!!${last}.querySelector('.at.me')`), 'sa propre mention mise en valeur'); ok(await awa.js(`!document.querySelector('.bub script,.bub img[onerror]')`), 'aucun HTML interprété');
   ok(await awa.js(`[...document.querySelectorAll('.row')].some(r=>r.innerText.includes('gras penché'))`), 'aperçu sans les signes de mise en forme');
 
-  step = 'sondage';
-  await me.click('Joindre'); await me.click('Sondage'); await me.text('Nouveau sondage');
-  await me.js(`(()=>{const d=document.querySelector('dialog[open]'),t=[...d.querySelectorAll('input[type=text]')];const set=(e,v)=>{e.value=v};set(t[0],'On se voit quand ?');set(t[1],'Samedi');set(t[2],'Dimanche');return 1})()`); await me.click('Envoyer le sondage');
-  await awa.see(`!!document.querySelector('.poll')`); await awa.shot('30-sondage'); await awa.js(`[...document.querySelectorAll('.poll .opt')].find(b=>b.innerText.includes('Dimanche')).click()`);
-  await me.see(`document.querySelector('.poll small')?.innerText.includes('1 votant')`); ok(!(await me.js(`document.querySelector('.poll').innerText.includes('%')`)), 'résultats cachés avant d’avoir voté');
-  await me.js(`[...document.querySelectorAll('.poll .opt')].find(b=>b.innerText.includes('Samedi')).click()`); await me.see(`[...document.querySelectorAll('.poll .opt')].find(b=>b.innerText.includes('Dimanche'))?.innerText.includes('50 %')`); ok(true, 'votes comptés des deux côtés');
-
   step = 'épingle et favoris';
   await me.js(`[...document.querySelectorAll('.m .bub')].find(b=>b.innerText.includes('gras')).querySelector('.act').click()`); await me.click('Épingler');
   await awa.see(`!document.querySelector('.pinbar').hidden&&document.querySelector('.pinbar').innerText.includes('gras')`); ok(true, 'bandeau épinglé chez l’autre'); await awa.shot('31-epingle');
   await awa.js(`${last}.querySelector('.act').click()`); await awa.click('Enregistrer'); 
-  await awa.click('Nouvelle conversation'); await awa.click('Messages enregistrés'); await awa.see(`document.querySelector('dialog[open]')?.innerText.includes('On se voit quand')`); ok(true, 'messages enregistrés'); await awa.key('Escape');
+  await awa.click('Nouvelle conversation'); await awa.click('Messages enregistrés'); await awa.see(`document.querySelector('dialog[open]')?.innerText.includes('gras')`); ok(true, 'messages enregistrés'); await awa.key('Escape');
 
   step = 'conversation secrète';
   await me.click('Nouvelle conversation'); await me.click('Conversation secrète'); await me.click('A', 'dialog[open] .row');

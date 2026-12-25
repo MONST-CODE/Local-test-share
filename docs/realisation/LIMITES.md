@@ -22,6 +22,7 @@
 - **Un message supprimé disparaît de l'application, mais son texte reste dans le journal** et donc dans les sauvegardes. Un fichier supprimé, lui, est effacé des deux.
 - **Un statut fini ou supprimé disparaît de l'application et sa photo est effacée, mais son texte reste dans le journal**, comme pour un message supprimé.
 - **Rien n'empêche une capture d'écran d'un statut**, et l'auteur n'en est pas prévenu.
+- **Voter demande une connexion.** Créer un sondage fonctionne hors réseau, mais un vote n'attend pas : il faut le refaire au retour du réseau.
 - **Si l'ordinateur hôte est éteint, la messagerie est arrêtée.**
 - **Un testeur reçoit le code des pages**, comme sur n'importe quel site. En mode développement (`npm run dev`), ces pages peuvent contenir le code source lisible de l'interface. Partager la version de production l'évite. Les fichiers du projet, le serveur et la base ne sont pas transmis.
 - **Pas de notification sur téléphone quand la page est fermée.** Il faut pour cela un service en ligne et une application mobile. Sur l'ordinateur hôte, l'application rangée près de l'horloge prévient.
