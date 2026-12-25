@@ -1,5 +1,7 @@
 name: MSYS2 UCRT64 and native Linux qualification
 on:
+  push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 permissions:
