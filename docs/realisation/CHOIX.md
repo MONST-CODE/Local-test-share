@@ -27,6 +27,14 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 
 **Un identifiant par message, créé sur l'appareil.** Renvoyer un message après une coupure ne crée jamais de doublon.
 
+## Nom et programme unique
+
+**DEVSKY partout**, de la fenêtre au nom du programme, du bandeau de compilation aux applications mobiles. Les dossiers de données `LDEVLINK237` et les sauvegardes `LDEVLINK237-sauvegarde` déjà présents sont repris tels quels au premier démarrage : changer de nom ne fait rien perdre. Seules les abréviations internes `ldv` (stockage du navigateur, fichier de clé `cle.ldv`) sont restées, pour ne pas déconnecter les navigateurs déjà entrés.
+
+**Un seul exécutable, `DEVSKY.exe`.** Un double-clic ouvre la fenêtre ; une commande (`--terminal`, `recevoir`, `envoyer`, `version`) donne le mode terminal dans le même programme. Une personne ne peut donc pas lancer le mauvais fichier, et le dossier `bin` ne contient que lui et ses DLL.
+
+**Les outils de l'ancien poste ne sont plus livrés.** Leurs sources restent et `build.bat test` les construit encore : leurs tests protègent le socle que DEVSKY réutilise (TLS, réseau, processus). Les anciens exécutables sont rangés dans `out/old/`, avec un `LISEZMOI.txt` qui dit qu'ils sont obsolètes.
+
 ## Application Windows
 
 **WebView2 plutôt que SDL3/ImGui.** L'interface web existe déjà, elle est testée et sert aussi aux téléphones. La refaire en ImGui obligerait à dessiner chaque écran deux fois. WebView2 est le moteur d'Edge, fourni avec Windows 11.
@@ -66,6 +74,8 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 **Chaque statut défile seul, avec un bouton pause**, et s'arrête pendant qu'on écrit une réponse.
 
 ## Sondages
+
+**Une seule version.** Deux versions des sondages ont été écrites en parallèle, l'une sur `main`, l'autre avec les fonctions Telegram et Discord, avec des formats de journal incompatibles. Le 25 décembre, celle de `main` a été gardée partout (nœud, page web, applications mobiles) et l'autre retirée, pour qu'un journal n'ait jamais deux sortes de votes. Un sondage reste impossible dans une conversation secrète : l'hôte ne pourrait pas compter des votes qu'il ne lit pas.
 
 **Un sondage est un message.** Il part donc hors connexion comme les autres, se cite, se cherche et se supprime de la même façon.
 
@@ -114,6 +124,18 @@ Les deux demandent un serveur séparé à installer. Pour un ordinateur et des t
 **Détection automatique, puis un clic.** Les ports web lancés par le même projet sont proposés cochés. Ceux que la page réclame ensuite apparaissent avec un bouton **Autoriser**. Rien ne s'ouvre sans ce clic.
 
 **Certains ports ne s'ouvrent jamais.** Bases de données, administration à distance et débogueurs : se connecter à un débogueur revient à exécuter du code sur l'ordinateur.
+
+## Chiffrement
+
+Le détail est dans [ADR-022](../ADR/ADR-022-chiffrement-et-fonctions-de-messagerie.md). En bref :
+
+- **Tout est chiffré sur le disque** : le journal ligne par ligne, chaque fichier avec sa propre clé. Une clé USB de sauvegarde ou un disque volé ne montre rien sans la clé maîtresse, que Windows protège pour la session de la personne.
+- **Les conversations ordinaires restent lisibles par l'hôte.** Il en a besoin pour remettre les messages aux appareils qui reviennent, chercher, et faire des sauvegardes. Le dire clairement vaut mieux qu'un chiffrement de bout en bout de façade.
+- **Les conversations secrètes, elles, échappent à l'hôte** : à deux, chiffrées dans le navigateur, avec une empreinte à comparer, comme chez Telegram. Elles n'existent pas en groupe, faute de méthode sûre et simple sans serveur en ligne.
+
+## Applications mobiles
+
+**Kotlin pour Android, Swift pour iPhone**, les langages recommandés par Google et Apple. Elles parlent au nœud exactement comme la page web, et reprennent la même recette de chiffrement pour les conversations secrètes. Cette recette est vérifiée contre la vraie page par des vecteurs de test (`mobile/tools/check-vectors.mjs`). Elles se fient au certificat de l'ordinateur à l'octet près, après comparaison de son empreinte : pas d'avertissement à contourner, contrairement au navigateur.
 
 ## Sécurité
 

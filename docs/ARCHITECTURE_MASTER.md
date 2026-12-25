@@ -1,5 +1,7 @@
 # DOCUMENT MAÎTRE D'ARCHITECTURE
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 ## Plateforme locale de partage et de test collaboratif d'applications
 
 **Nom du produit :** à définir  

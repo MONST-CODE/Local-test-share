@@ -1,5 +1,7 @@
 # État d'implémentation vérifié — DevLink 0.2.0-preview
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`../realisation/README.md`](../realisation/README.md).
+
 **Date :** 2026-11-23. **Base :** branche `arena/125b0385-local-test-share`, commit
 `fa3f379392b30f5c0caf7fb16c7fcc79f27906e3`.
 **Environnement d'exécution :** Windows 11 Pro x64 (10.0.26200), MSYS2 UCRT64,

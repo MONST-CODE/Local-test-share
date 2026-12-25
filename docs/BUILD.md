@@ -4,6 +4,26 @@
 CMake, Ninja, Make, MSBuild, CTest, CPack, moteur intermédiaire ou orchestrateur
 Python/PowerShell. Les tâches VS Code délèguent ; elles ne définissent aucun target.
 
+## Ce que produit chaque commande (Windows)
+
+| Commande | Dossier `bin` | Contenu |
+|---|---|---|
+| `build.bat release` | `out\windows\release\bin` | **`DEVSKY.exe` seul**, avec ses DLL (OpenSSL 3, WebView2Loader, runtime UCRT64) |
+| `build.bat debug` | `out\windows\debug\bin` | Pareil, en version de débogage |
+| `build.bat test [debug\|release]` | `out\windows\tests\<mode>\bin` | `DEVSKY.exe`, les suites de tests et les outils de l'ancien poste (`devlink-desktop`, `devlink-monitor`, `devlink-demo-service`), construits seulement pour leurs tests |
+| `build.bat package` | `releases\` | `DEVSKY-<version>-windows-ucrt64-x64.zip`, qui ne contient que `DEVSKY.exe` et ses DLL |
+
+`DEVSKY.exe` est à la fois la fenêtre et le mode terminal (`--terminal`, `recevoir`,
+`envoyer`, `relais`, `version`). Sous Linux, `build.sh` produit `devsky` et, pour
+l'instant, encore les outils de l'ancien poste. Les anciens exécutables d'avant le
+programme unique sont rangés dans `out\old\` pour l'historique ; `clean` n'y touche pas.
+
+Après la compilation, les suites externes se lancent ainsi :
+
+```bat
+node tests\web\run.mjs out\windows\release\bin\DEVSKY.exe
+```
+
 ## Windows — environnement exact du propriétaire
 
 Compilateur par défaut, **sans recherche dans PATH** :
@@ -232,13 +252,20 @@ refus des symlinks/reparse points. Les archives vérifiées et les logs surviven
 `clean`. Ne pas placer des sources/dépendances personnelles sous `out/` et ne pas
 modifier un script pendant son exécution.
 
-`package` est conçu pour reconstruire Release, exécuter les tests et smoke tests
-natifs, créer l'archive, l'extraire dans un dossier vierge, comparer les fichiers
-et exécuter les binaires extraits. Le script Linux publie le résultat validé dans
-`releases/` avec sidecar SHA-256 ; le script Windows contient un chemin analogue,
-mais il n'a pas été exécuté dans l'environnement de continuation courant.
+`package` reconstruit Release, exécute les tests et smoke tests natifs, crée
+l'archive, l'extrait dans un dossier vierge, compare les fichiers et exécute le
+programme extrait avec un `PATH` réduit au système. Les deux scripts publient le
+résultat validé dans `releases/` avec son empreinte SHA-256. `package` doit
+vider `out\windows\release` : fermer `DEVSKY.exe` s'il tourne depuis ce dossier.
 
-**Statut de qualification (2026-11-21) :** sur un poste Windows 11 x64 avec la
+**Statut au 25 décembre 2026 :** sur le poste Windows 11 du propriétaire,
+`release`, `debug`, `test release`, `test debug`, `ide-check` et `selftest` réussissent ;
+`fuzz` et `test asan` sont ignorés (outils absents de MSYS2 UCRT64). GitHub exécute
+l'ensemble, `package` compris, sous Windows et Linux à chaque envoi sur `main` : tout
+y réussit, ASan et libFuzzer ne tournant que sous Linux. Détail dans
+[`realisation/TESTS.md`](realisation/TESTS.md).
+
+**Statut de qualification historique (2026-11-21) :** sur un poste Windows 11 x64 avec la
 chaîne MSYS2 UCRT64 officielle (clang 22.1.8), `doctor`, `test debug`,
 `test debug --native-ui`, `test release --native-ui`, `selftest` et `ide-check` ont
 été exécutés (`fuzz` : SKIP, libFuzzer absent ; `package` non exécuté) ; résultats dans

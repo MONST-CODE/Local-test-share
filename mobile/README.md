@@ -16,7 +16,7 @@ protocole, même chiffrement, même organisation des écrans.
 
 ## État : ce qui a été compilé et testé
 
-État au 24 décembre 2026, sur un PC Windows sans Mac :
+État au 25 décembre 2026, sur un PC Windows sans Mac :
 
 | Vérification | Résultat |
 |---|---|
@@ -24,6 +24,7 @@ protocole, même chiffrement, même organisation des écrans.
 | Android : test JVM `InteropTest.kt` | **écrit, pas exécuté** (même raison). |
 | Recette de chiffrement Kotlin et Swift | **vérifiée autrement** : `mobile/tools/check-vectors.mjs` refait leurs étapes exactes avec `node:crypto` et déchiffre le message et le fichier de deux morceaux chiffrés par le vrai `web/secret.js`, empreinte comprise. Les listes d'émojis Kotlin et Swift sont identiques à celle de la page web. |
 | Protocole | relu contre `engine/node/node.cpp` et `store.cpp` (entrée, `hello`, `sync`, `statuses`, `net`, `call`, actions `status.*`, `secret*`, fichiers par morceaux). Jamais essayé contre un vrai nœud depuis un téléphone. |
+| Sondages | alignés le 25 décembre sur le format du nœud : choix dans `meta.options`, vote par `poll.vote {msg, option, on}`, clôture par `poll.close`, résultats reçus comme une liste de votants par choix. Relu, pas compilé. |
 | iPhone : compilation | **impossible ici** : il faut un Mac avec Xcode. Le code Swift n'a été compilé nulle part. |
 
 Le code n'a donc jamais tourné sur un téléphone. Attends-toi à corriger quelques erreurs

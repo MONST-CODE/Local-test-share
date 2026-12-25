@@ -1,6 +1,6 @@
 # Tests, défauts corrigés et mesures
 
-Les résultats du premier tableau datent du 22 décembre 2026, sur un seul ordinateur : Windows 11, i5-8350U, 8 Go de mémoire. Les tests automatiques de GitHub ont ensuite tourné le 23 décembre, sous Windows et Linux.
+Les résultats du premier tableau datent du 22 décembre 2026, sur un seul ordinateur : Windows 11, i5-8350U, 8 Go de mémoire. Les tests automatiques de GitHub ont ensuite tourné le 23 décembre, sous Windows et Linux. Les sections suivantes ajoutent, jour par jour, ce qui a été vérifié ensuite ; la plus récente est [celle du 25 décembre](#programme-unique-et-sondages-fusionnés-25-décembre-2026).
 
 ## Résultats sur la version optimisée
 
@@ -120,6 +120,8 @@ Avant ce travail, ils échouaient sous Windows et Linux :
 - **Linux :** la liste des fichiers à compiler était incomplète. Elle est complétée dans `build.sh`.
 - **Windows :** GitHub installait les dernières versions de SDL3 et d'OpenSSL, incompatibles avec le projet, et il manquait WebView2Loader. Les versions exactes sont maintenant installées, après contrôle de leur empreinte.
 
+Ils se lancent à chaque pull request et, depuis le 25 décembre, à chaque envoi sur `main`.
+
 **Tout passe maintenant sous Windows et Linux**, application Windows, paramètres et thème clair compris ([exécution du commit 0fdfb71](https://github.com/MONST-CODE/Local-test-share/actions/runs/51459321831)) : versions debug et optimisée, archive finale, et les suites Node.js sans aucune ignorée, six sous Windows et cinq sous Linux.
 
 L'archive Windows contient `DEVSKY.exe`, mais GitHub ne lance pas l'application depuis cette archive : il l'essaie dans le dossier de construction.
@@ -151,3 +153,34 @@ La première page pèse moins de 130 000 octets. Les fenêtres ouvertes au clic 
 
 - la version Linux ;
 - les applications Android et iPhone de `mobile/`, jamais compilées. Seul le chiffrement a été vérifié, par `mobile/tools/check-vectors.mjs` contre le vrai `web/secret.js`.
+
+## Programme unique et sondages fusionnés (25 décembre 2026)
+
+Les sondages de `main` ont remplacé ceux de la branche (voir [CHOIX.md](CHOIX.md#sondages)), puis tout a été relancé sur le même ordinateur.
+
+| Vérification | Résultat |
+|---|---|
+| `build.bat test release` | 11 étapes sur 11, 21 suites, 0 échec |
+| `build.bat test` (debug) | 11 étapes sur 11, 21 suites, 0 échec |
+| `node_store_tests` | 8 cas, 233 contrôles, 0 échec (sondages de `main` et fonctions de messagerie) |
+| Suites externes sur `DEVSKY.exe` optimisé et debug | 10 suites, 0 échec chacune, dont `poll_test.mjs` (44 contrôles, 3 passages sur 3) |
+| `build.bat ide-check`, `build.bat selftest`, `build.bat debug` | Réussis |
+| Dossiers `bin` optimisé et debug | `DEVSKY.exe` seul, avec ses DLL |
+| `build.bat fuzz`, `build.bat test asan` | **Ignorés** ici : outils absents de MSYS2 UCRT64 |
+| `build.bat package` | **Pas exécuté ici** : le programme était ouvert et verrouillait son dossier. Exécuté par GitHub |
+
+**Défaut trouvé pendant la fusion, puis corrigé :** en réunissant les deux versions, le traitement d'un vote avait disparu du journal ; un vote s'enregistrait comme une réaction vide. `node_store_tests` s'arrêtait net. Le traitement de `main` a été remis, et ce test vérifie maintenant les votes après relecture du journal.
+
+**Défaut de test corrigé :** `poll_test.mjs` cliquait dans « Nouvelle conversation » avant que la fenêtre, désormais chargée à la demande, ne soit ouverte. Il attend maintenant son ouverture, comme `status_test.mjs`.
+
+**GitHub**, sur le commit 3fef269 ([exécution 51758648355](https://github.com/MONST-CODE/Local-test-share/actions/runs/51758648355)) :
+
+| Étape | Linux | Windows |
+|---|---|---|
+| Versions debug et optimisée, avec leurs tests | Réussies | Réussies |
+| Suites externes Node.js | Réussies | Réussies |
+| Archive finale, lancée hors de l'environnement de compilation | Réussie | Réussie |
+| Analyse mémoire ASan et UBSan | Réussie | **Ignorée** : outil absent |
+| Tests par données aléatoires (libFuzzer) | Réussis | **Ignorés** : même raison |
+
+**Toujours non exécuté :** les applications Android et iPhone, un essai entre deux vraies machines, un vrai téléphone.

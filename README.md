@@ -1,125 +1,104 @@
-# DEVSKY — poste desktop local (préversion de développement)
+# DEVSKY — messagerie locale et partage pour développeurs
 
-> Anciennement **DevLink**. Les exécutables gardent leur nom `devlink-*` pour la compatibilité.
+> Anciennement **LDEVLINK237**, et avant cela **DevLink**. Préversion de développement.
 
-**C++20 · SDL3 · Dear ImGui · Windows x64 / Linux x64 selon toolchain disponible**
+**Un seul programme, `DEVSKY.exe`.** On l'ouvre sur un ordinateur, et les autres
+personnes du même réseau entrent depuis leur navigateur en scannant un code QR, sans
+rien installer. Deux volets :
 
-> **État : le partage réel fonctionne sous Windows et il est qualifié sur une seule
-> machine. Le test LAN sur deux machines physiques n'a pas encore été exécuté.**
-> L'hôte exécute l'application dans un vrai navigateur (WebView2), envoie ses images
-> par un canal TLS 1.3 propre à chaque invité, et l'invité pilote la page (souris,
-> clavier, texte Unicode) selon le mode A/B/C, que l'hôte fait respecter. Preuve :
-> `devlink-desktop-e2e-tests` lance les vrais exécutables hôte et invité ; le clic et
-> la saisie faits dans la fenêtre invitée modifient le DOM de l'hôte (ADR-018). Tant
-> que `docs/reports/REAL_LAN_QUALIFICATION.md` n'est pas exécuté sur deux machines,
-> cette branche n'est pas une release LAN qualifiée.
+- **Messages**, pour tout le monde : conversations à deux et groupes, photos, vocaux,
+  fichiers, appels audio et vidéo, statuts de 24 heures, sondages, épingles,
+  transfert, messages enregistrés et éphémères, conversations secrètes chiffrées de
+  bout en bout ;
+- **Code**, pour les développeurs : partager une application locale
+  (`localhost:3000`) sans donner le code, réunions avec partage d'écran, envoi direct
+  de gros fichiers avec reprise, retours des testeurs.
 
-DevLink réunit un poste desktop et un moteur local en cours de reconstruction pour
-observer des services, contrôler des sessions et, à terme, partager temporairement
-une application web locale. L'objectif est de ne pas transférer le dépôt source et
-ne pas exposer le bureau ou le système de fichiers de l'hôte. Les objectifs produit
-ne sont pas à confondre avec les fonctions qualifiées dans l'état actuel.
+Tout est conservé sur l'ordinateur hôte, chiffré sur le disque.
 
-## Nouveau : la messagerie locale `devsky`
+![La messagerie sur ordinateur](docs/realisation/captures/15-ordinateur.png)
 
-L'application Windows `DEVSKY` ouvre une messagerie à deux volets, Messages et
-Code, utilisable depuis un téléphone du même réseau sans rien installer. Tout est expliqué dans
-[`docs/realisation/`](docs/realisation/README.md), limites comprises.
+> **État :** tout a été testé sur un seul ordinateur et par les tests automatiques de
+> GitHub (Windows et Linux), mais **jamais entre deux vraies machines ni sur un vrai
+> téléphone**. Lire [`docs/realisation/LIMITES.md`](docs/realisation/LIMITES.md) avant
+> de présenter DEVSKY à quelqu'un.
 
-La suite de cette page décrit le poste desktop d'origine.
+## Documentation
 
-## État fonctionnel vérifiable
+| Document | Contenu |
+|---|---|
+| [`docs/realisation/README.md`](docs/realisation/README.md) | Ce que fait DEVSKY, comment l'essayer, comment tout s'assemble |
+| [`docs/realisation/CHOIX.md`](docs/realisation/CHOIX.md) | Chaque décision et sa raison |
+| [`docs/realisation/TESTS.md`](docs/realisation/TESTS.md) | Ce qui a été vérifié, les défauts corrigés, les mesures |
+| [`docs/realisation/LIMITES.md`](docs/realisation/LIMITES.md) | Ce qui ne marche pas ou n'est pas prouvé |
+| [`docs/ADR/ADR-022-chiffrement-et-fonctions-de-messagerie.md`](docs/ADR/ADR-022-chiffrement-et-fonctions-de-messagerie.md) | Chiffrement sur le disque et conversations secrètes |
+| [`mobile/README.md`](mobile/README.md) | Applications Android (Kotlin) et iPhone (Swift) |
+| [`docs/BUILD.md`](docs/BUILD.md) | Outils de compilation, détail des scripts |
+| [`CHANGELOG.md`](CHANGELOG.md) | Historique des changements |
 
-- **Moniteur local :** observation des processus/services et de leurs ports, avec
-  sélection explicite. La découverte ne constitue pas une autorisation de partage.
-- **Poste desktop :** interface SDL3/ImGui, design system, ressources de marque et
-  commandes reliées aux composants moteur disponibles. Le smoke test headless ne
-  constitue pas une qualification de fenêtre native sur Windows ou Linux.
-- **Plan de contrôle :** hôte/invité, admission, défi-réponse et TLS 1.3 PSK
-  (OpenSSL 3 UCRT64 épinglé sous Windows, chargé depuis le dossier de l'application).
-  Le démarrage d'un partage est refusé si TLS est indisponible, sans repli en clair.
-- **Navigateur réel (Windows) :** WebView2 hors écran, un profil InPrivate par
-  contexte, allowlist d'origines appliquée aux navigations, redirections,
-  sous-ressources, fenêtres et téléchargements. Le navigateur ne sort que par une
-  garde réseau SOCKS5 qui n'ouvre que les `hôte:port` choisis : pas d'autre port
-  local, pas de base de données, pas de Docker.
-- **Partage :** images JPEG du compositeur, canal média TLS 1.3 PSK séparé et propre
-  à chaque invité (clé émise sur le contrôle chiffré), décodage WIC, texture SDL3,
-  retour souris/molette/clavier/texte. Le mode A donne des profils navigateur
-  indépendants (le backend de l'application reste commun). Le mode B donne un
-  contrôle exclusif transférable. En mode C, les entrées sont refusées côté hôte.
-- **Messagerie et signalements (protocole 1.5) :** canal général, messages privés
-  entre tous les participants (hôte compris), signalements d'anomalie de l'invité
-  vers l'hôte avec gravité et contexte, accusés de réception à l'auteur seul. Tout
-  passe par le contrôle TLS 1.3 et reste en mémoire le temps de la session
-  (ADR-019). Pas de chiffrement de bout en bout entre invités : l'hôte est le
-  serveur de la session.
-- **Proxy HTTP :** le module existe encore, mais il **ne fait plus partie du
-  partage** : il donnerait aux invités les ressources web du projet (ADR-013/018).
+## Construire et lancer
 
-## Plateformes et limites
-
-- **Windows x64 / MSYS2 UCRT64 / Clang++ :** chaîne de référence définie par
-  `build.bat`. Le 2026-11-21, `doctor` et `test debug` (17 tests, dont navigateur
-  réel, partage et bout en bout sur les vrais exécutables) passent sur un poste
-  Windows 11 : voir [`docs/reports/IMPLEMENTATION_STATUS.md`](docs/reports/IMPLEMENTATION_STATUS.md).
-- **Linux x64 :** build distinct défini par `build.sh`. Les résultats GCC utilisés
-  pour le diagnostic sont exploratoires et ne remplacent pas Clang++ >=18. La
-  disponibilité d'un vrai navigateur de partage Linux n'est pas fournie.
-- **DPI :** captures SDL logiciel aux facteurs typographiques 100/125/150/200 %
-  disponibles sous `docs/reports/evidence/dpi-captures/`. Elles ne prouvent pas une
-  transition entre moniteurs physiques.
-- **LAN multi-machine :** pas encore exécuté. Le protocole reproductible (avec les
-  commandes `devlink-desktop --host` / `--join`) se trouve dans
-  `docs/reports/REAL_LAN_QUALIFICATION.md`. Les tests en boucle locale ne prouvent
-  pas la connectivité physique.
-- **Invité Linux :** le décodeur JPEG portable maison est intégré (codec
-  `engine/media/jpeg_codec`) ; l'interface invité Linux reste à qualifier.
-
-## Construire et tester
-
-Consulter [`docs/BUILD.md`](docs/BUILD.md) avant le build. Les commandes officielles
-sont les scripts versionnés ; elles ne téléchargent les dépendances que sur demande.
-
-Windows x64 (terminal cmd, PowerShell ou VS Code ; MSYS2 UCRT64 sous `C:\msys64`) :
+Windows x64, avec MSYS2 UCRT64 installé sous `C:\msys64` (voir
+[`docs/BUILD.md`](docs/BUILD.md)) :
 
 ```bat
-./build.bat help
-./build.bat deps --fetch
-./build.bat doctor
-./build.bat test debug --native-ui
+build.bat deps --fetch
+build.bat release
+out\windows\release\bin\DEVSKY.exe
 ```
 
-Linux x64 (Clang++ >= 18) :
+Le dossier `out\windows\release\bin` ne contient que `DEVSKY.exe` et les DLL dont il a
+besoin. Le même programme sert aussi en terminal :
 
-```sh
-./build.sh help
-./build.sh deps --fetch
-./build.sh doctor
-./build.sh test debug --headless
+| Commande | Effet |
+|---|---|
+| `DEVSKY.exe` | Ouvre la fenêtre (fermée, elle se range près de l'horloge) |
+| `DEVSKY.exe --terminal` | La messagerie sans fenêtre, dans le terminal |
+| `DEVSKY.exe recevoir C:\Recus` | Attend un envoi direct et affiche le ticket à donner |
+| `DEVSKY.exe envoyer <ticket> C:\Dossier` | Envoie un fichier ou un dossier |
+| `DEVSKY.exe version` | Affiche la version |
+
+Sous Linux (Clang++ 18 ou plus), `./build.sh release` produit `out/linux/release/bin/devsky`.
+
+Les données sont dans `%LOCALAPPDATA%\DEVSKY` (Linux : `~/.local/share/devsky`). Un
+ancien dossier `LDEVLINK237` est repris automatiquement au premier démarrage.
+
+## Tester
+
+```bat
+build.bat test release
+node tests\web\run.mjs out\windows\release\bin\DEVSKY.exe
 ```
 
-Les deux scripts affichent le bandeau DevLink puis **une ligne par phase réelle**
-(`[4/11] Compilation du moteur DevLink … 30 fichiers · 55,7 s`), avec une
-progression réécrite sur place et un résumé final. Aucune sortie brute d'outil
-n'apparaît : tout est journalisé sous `out/<plateforme>/logs/`, et un échec affiche
-la sortie de la commande fautive telle quelle. `--verbose` montre tout, `--plain`
-(ou `NO_COLOR`) retire couleurs et réécriture. Détails : « Lire la sortie du build »
-dans `docs/BUILD.md`.
+La première commande compile et lance les 21 suites C++ ; la seconde lance les 10
+suites qui attaquent le programme de l'extérieur et le pilotent dans un vrai Edge.
+GitHub exécute tout cela sous Windows et Linux à chaque envoi sur `main` et à chaque
+pull request (`.github/workflows/build.yml`).
 
-`--headless` est un profil de test, pas une build desktop distribuable. Les
-commandes Windows ne sont pas qualifiées par un build croisé Linux, ni l'inverse.
+## Organisation du dépôt
 
-## Branding et preuves
+| Dossier | Contenu |
+|---|---|
+| `engine/node/` | Le nœud : serveur HTTPS et WebSocket, comptes, journal chiffré, fichiers, sauvegarde, passerelle de partage |
+| `engine/transfer/` | Envoi direct sur plusieurs connexions TLS 1.3, avec reprise |
+| `web/` | L'interface, embarquée dans le programme |
+| `app/window/` | La fenêtre Windows (WebView2) et l'icône près de l'horloge |
+| `app/node/` | Le mode terminal |
+| `mobile/` | Applications Android et iPhone |
+| `tests/` | Suites C++ (`tests/unit`) et suites externes Node.js (`tests/web`) |
+| `out/old/` | Anciens exécutables, gardés pour l'historique seulement |
 
-Le maître SVG et ses exports sont sous `assets/branding/`. Les limites et mesures
-sont consignées dans `docs/reports/evidence/`; les rapports anciens restent datés
-et ne remplacent pas une exécution courante. Voir aussi :
+## L'ancien poste DevLink (historique)
 
-- [`docs/SECURITY.md`](docs/SECURITY.md) — garanties et risques résiduels ;
-- [`docs/NETWORK.md`](docs/NETWORK.md) — transport et frontières réseau ;
-- [`docs/QUICKSTART.md`](docs/QUICKSTART.md) — portée réelle de cette préversion ;
-- [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) — partager une application, messagerie
-  et signalements ;
-- [`docs/reports/IMPLEMENTATION_STATUS.md`](docs/reports/IMPLEMENTATION_STATUS.md) —
-  état vérifié exigence par exigence, défauts corrigés et reste à faire.
+Le dépôt contient encore les sources de l'ancien poste desktop SDL3/ImGui
+(`devlink-desktop`, `devlink-monitor`) : partage d'une application web par images
+TLS 1.3, modes A/B/C, messagerie de session. **Il n'est plus livré.** Ses programmes
+ne sont construits que par `build.bat test`, pour que ses tests continuent de
+protéger le socle commun (TLS, réseau, processus). Ses anciens exécutables sont dans
+`out/old/`, avec un `LISEZMOI.txt`.
+
+Sa documentation reste disponible et datée : [`docs/QUICKSTART.md`](docs/QUICKSTART.md),
+[`docs/USER_GUIDE.md`](docs/USER_GUIDE.md), [`docs/SECURITY.md`](docs/SECURITY.md),
+[`docs/NETWORK.md`](docs/NETWORK.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+les décisions ADR-011 à ADR-019 de [`docs/ADR/`](docs/ADR/) et les rapports de
+`docs/reports/`. Les décisions ADR-020 à ADR-022 concernent DEVSKY.

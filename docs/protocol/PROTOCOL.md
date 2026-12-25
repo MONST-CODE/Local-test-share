@@ -1,5 +1,7 @@
 # Protocole DevLink — plan de contrôle, messagerie et canal média
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`../realisation/README.md`](../realisation/README.md).
+
 **Version courante : 1.6** (`kProtocolMinor`, `engine/protocol/envelope.hpp`).
 Historique des mineures : 1.1 partage LAN, 1.2 reprise de place, 1.3 upgrade TLS
 (ADR-016/017), 1.4 offre média (ADR-018), 1.5 signalements et identifiant de

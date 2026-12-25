@@ -9,6 +9,8 @@
 - **Un vrai réseau MTN, Orange ou Blue.** Le réseau faible est simulé.
 - **Une réunion à 8.** L'appel a été vérifié à deux.
 - **Une charge de 100 personnes.**
+- **Les applications Android et iPhone.** Elles n'ont jamais été compilées : Gradle n'a pas fini en 10 minutes, et l'iPhone demande un Mac.
+- **L'analyse mémoire (ASan) et les données aléatoires (libFuzzer) sur le code propre à Windows.** Ces outils manquent à MSYS2 UCRT64 ; ils ne tournent que sous Linux.
 
 ## Limites connues
 
@@ -38,9 +40,10 @@
 
 ## Pas encore fait
 
-- Statuts en vidéo, prise de contrôle à distance. Les applications Android et iPhone sont écrites dans `mobile/`, sans compilation vérifiée.
+- Statuts en vidéo, prise de contrôle à distance.
+- Dans les applications mobiles : créer un groupe, modifier un message, envoyer un sondage depuis l'écran (voir [mobile/README.md](../../mobile/README.md)).
 - Compression des fichiers texte pendant l'envoi.
-- Relier l'ancien poste SDL3/ImGui au nouveau nœud.
+- **Le programme unique n'est appliqué que sous Windows.** L'archive Linux (`build.sh package`) contient encore, à côté de `devsky`, les outils de l'ancien poste.
 - Avant le mode en ligne : chiffrement de bout en bout des groupes, comptes récupérables sans l'aide de l'hôte, protection contre les abus, essai de charge, revue de sécurité par une personne extérieure.
 
 ## Ce qui dépend de vous

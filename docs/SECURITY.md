@@ -1,5 +1,7 @@
 # Sécurité DevLink — état réel et risques résiduels
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md). Pour DEVSKY, la sécurité est décrite dans realisation/CHOIX.md (sections Chiffrement et Sécurité) et dans ADR-022.
+
 > **Préversion qualifiée sur une seule machine.** Le partage réel (navigateur
 > WebView2 sur l'hôte, images chiffrées, entrées autorisées côté hôte) fonctionne
 > et est testé en boucle locale sous Windows. Il n'a pas encore été exécuté entre

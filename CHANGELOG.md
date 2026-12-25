@@ -44,6 +44,16 @@ Toutes les évolutions et jalons notables de **DevLink** sont consignés dans ce
   séparateur « Nouveaux messages », raccourcis clavier.
 - Les modules `call.js`, `more.js` et `secret.js` se chargent à la demande :
   la première page reste sous 130 000 octets.
+- **Sondages** (25 décembre) : la version de `main` (choix dans `meta.options`,
+  action `poll.vote`, un bit par choix dans le journal) remplace partout celle écrite
+  avec les fonctions Telegram et Discord, applications mobiles comprises. Pas de
+  sondage dans une conversation secrète. Corrigé pendant la fusion : un vote n'était
+  plus appliqué au relire du journal.
+- **Tests automatiques de GitHub** lancés aussi à chaque envoi sur `main`, pas
+  seulement sur une pull request.
+- **Documentation** : la page d'accueil, `docs/BUILD.md`, le `README.md` de l'archive
+  et `docs/realisation/` décrivent DEVSKY et son programme unique ; les documents de
+  l'ancien poste DevLink portent un avertissement « Historique ».
 
 - **Nouveau nom : LDEVLINK237** (fenêtre, bandeau de build, interface, CLI). Les
   identifiants de fil et de cryptographie (`plpt`, libellés de dérivation) et les

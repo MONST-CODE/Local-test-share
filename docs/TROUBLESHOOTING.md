@@ -1,5 +1,7 @@
 # Guide de Dépannage (Troubleshooting) — DevLink
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 Ce document recense les problèmes de configuration et de réseau fréquents lors de l'utilisation de **DevLink** et leurs résolutions.
 
 ---

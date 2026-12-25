@@ -1,5 +1,7 @@
 # Roadmap et portes de validation
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 > **Document de planification historique.** Sa rédaction précède l'intégration du
 > transport TLS 1.3 PSK (ADR-016/017), du Browser Worker WebView2 et du partage réel
 > (ADR-018) et des signalements (ADR-019) : ces lots sont réalisés et testés sur une

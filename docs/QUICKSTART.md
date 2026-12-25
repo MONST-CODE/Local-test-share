@@ -1,5 +1,7 @@
 # DevLink 0.2.0-preview — portée et démarrage local
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 ## Fonctionnalités disponibles et limites
 
 Sous **Windows 10/11 x64**, DevLink partage réellement une application web locale :

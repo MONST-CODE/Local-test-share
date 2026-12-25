@@ -1,5 +1,7 @@
 # Architecture réseau de DevLink — état audité
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 Ce document sépare le code présent des fonctions qui restent à construire. La
 présence d'un modèle réseau, d'un test loopback ou d'un écran n'est pas une preuve
 d'un partage LAN complet.

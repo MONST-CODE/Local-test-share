@@ -1,5 +1,7 @@
 # PLPT — conception technique du premier incrément
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 > **Conception du premier incrément (2026-11-13), conservée comme référence.**
 > Depuis, le partage ne passe plus par le proxy TCP à jeton décrit ci-dessous mais
 > par le rendu distant (ADR-018) : navigateur WebView2 sur l'hôte, images sur un

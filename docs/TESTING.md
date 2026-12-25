@@ -1,5 +1,7 @@
 # Tests through the direct native scripts
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md). Les suites de DEVSKY et leurs résultats sont dans realisation/TESTS.md.
+
 There is no CTest or Python/PowerShell test orchestrator. `build.bat` and `build.sh`
 compile each test executable directly, check the link output, execute it and preserve
 its exit code and log. `test` always compiles fresh; it never trusts old executables.

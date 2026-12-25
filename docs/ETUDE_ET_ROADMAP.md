@@ -1,5 +1,7 @@
 # DevLink : étude comparative et roadmap
 
+> **Étude préalable.** Elle a servi de base au travail fait ensuite. Ce qui a réellement été construit, le produit **DEVSKY**, est décrit dans [`realisation/README.md`](realisation/README.md).
+
 Date : 22 décembre 2026. Statut : base de discussion, aucune ligne de code n'a été modifiée. État décrit : `main` après la fusion de la PR #8 (`1fd7f73`).
 
 **Sources.** Code de `main` (`1fd7f73`), API GitHub du jour (étoiles, licences, activité), README des projets cités. Les concurrents ont été étudiés par leur documentation, pas par un audit de leur code. DevLink n'a été ni compilé ni lancé pour cette étude.

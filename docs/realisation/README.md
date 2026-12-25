@@ -1,4 +1,4 @@
-# DEVSKY : la réalisation des 22 et 23 décembre 2026
+# DEVSKY : la réalisation du 22 au 25 décembre 2026
 
 Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est assemblé, ce qui marche et ce qui ne marche pas.
 
@@ -11,13 +11,15 @@ Ce dossier raconte tout le travail : ce qui existe, pourquoi, comment c'est asse
 
 ## Ce qui existe maintenant
 
-Une application Windows, `DEVSKY`. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
+Une application Windows, `DEVSKY.exe` : un seul programme, sans autre exécutable à côté. On l'ouvre sur un ordinateur ; les autres personnes du même réseau scannent un code QR et entrent avec leur navigateur, sans rien installer.
 
 - **Une vraie fenêtre**, sans terminal ni onglet.
 - **Fermer la fenêtre la range près de l'horloge.** Les proches restent joignables et les alertes arrivent dans Windows. Pour tout arrêter : clic droit sur l'icône, puis **Quitter**.
 - **Une seule fenêtre à la fois** : la rouvrir montre celle qui tourne déjà.
 
-Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la messagerie sans fenêtre, et `DEVSKY recevoir` ou `DEVSKY envoyer` font l'envoi direct. Sous Linux, le programme s'appelle `devsky`.
+Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la messagerie sans fenêtre, `DEVSKY recevoir` et `DEVSKY envoyer` font l'envoi direct, `DEVSKY version` affiche la version. Sous Linux, le programme s'appelle `devsky`.
+
+Des applications **Android** (Kotlin) et **iPhone** (Swift) sont écrites dans [`mobile/`](../../mobile/README.md). Elles n'ont pas encore été compilées.
 
 ![La messagerie sur ordinateur](captures/15-ordinateur.png)
 
@@ -28,8 +30,8 @@ Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la me
 - appels audio et vidéo ;
 - **statuts de 24 heures** : texte ou photo, choix de qui les voit, liste des vues, réponse en message privé ;
 - **sondages** : deux à dix choix, une ou plusieurs réponses, votes en direct, clôture ;
-- fonctionnement hors réseau : un message écrit sans connexion part seul au retour.
-- épingles, sondages, transfert, messages enregistrés, messages éphémères, groupes d'annonces ;
+- fonctionnement hors réseau : un message écrit sans connexion part seul au retour ;
+- épingles, transfert, messages enregistrés, messages éphémères, groupes d'annonces ;
 - mise en forme du texte (**gras**, __italique__, ~~barré~~, `code`, ||masqué||, citations) ;
 - conversations épinglées ou archivées, filtres Non lus, Groupes, Secrètes et Archives, mode Ne pas déranger ;
 - **conversations secrètes** à deux, chiffrées de bout en bout : même l'ordinateur hôte ne peut pas les lire ;
@@ -53,7 +55,7 @@ Le même programme sert aussi dans un terminal : `DEVSKY --terminal` ouvre la me
 | Données et stockage | Mode économie, sauvegarde et restauration, espace utilisé, fichiers envoyés et reçus, nettoyage |
 | Confidentialité | Présence « en ligne », personnes bloquées |
 | Appareils | Appareils connectés, déconnexion à distance |
-| Avancé | Adresse, port, dossiers, version |
+| Avancé | Adresse, port, dossiers, état du chiffrement sur le disque, version |
 
 | Thème clair | Thème sombre |
 |---|---|
@@ -93,8 +95,8 @@ out\windows\release\bin\DEVSKY.exe
 Envoyer des fichiers par le terminal :
 
 ```bat
-devsky recevoir C:\Recus
-devsky envoyer 192.168.1.20:41234#K7QF-2MXA-9TRD-4BCS C:\MonDossier
+DEVSKY recevoir C:\Recus
+DEVSKY envoyer 192.168.1.20:41234#K7QF-2MXA-9TRD-4BCS C:\MonDossier
 ```
 
 La première commande affiche le ticket à donner à l'autre personne. Le ticket ci-dessus est un exemple.
@@ -111,7 +113,7 @@ La première commande affiche le ticket à donner à l'autre personne. Le ticket
              ▼ entre participants        │        ▼ seulement               │
         voix, vidéo, écran               │   localhost:3000, 5400…          │
                                          │   base de données : jamais       │
- Autre PC avec devsky               ├──────────────────────────────────┤
+ Autre PC avec DEVSKY                    ├──────────────────────────────────┤
  ┌───────────────────────────┐  TLS 1.3  │ engine/transfer : envoi direct   │
  │ envoyer / recevoir        │◄═════════►│   1 à 16 connexions, reprise     │
  └───────────────────────────┘           └──────────────────────────────────┘
@@ -122,12 +124,15 @@ La première commande affiche le ticket à donner à l'autre personne. Le ticket
 | Transfert | Blocs répartis sur plusieurs connexions TLS, reprise vérifiée | `engine/transfer/` |
 | Relais | Met en relation deux PC sans pouvoir lire. **Verrouillé** au réseau local | `engine/transfer/relay.*` |
 | Nœud | Serveur HTTP et WebSocket, comptes, journal, fichiers | `engine/node/` |
+| Coffre | Chiffrement du journal et des fichiers sur le disque, clé protégée par Windows | `engine/node/vault.*` |
+| Sauvegarde | Copie vérifiée sur un disque externe, restauration | `engine/node/backup.*` |
 | Passerelle | Partage d'application à plusieurs ports | `engine/node/gateway.*` |
 | Interface | Messages et Code, embarquée dans le programme, moins de 130 Ko au premier chargement | `web/` |
 | Fenêtre Windows | Le nœud et l'interface dans une fenêtre WebView2, l'icône près de l'horloge | `app/window/main.cpp` |
-| Programme | Commandes `recevoir`, `envoyer`, `relais`, messagerie par défaut | `app/node/main.cpp` |
+| Mode terminal | `--terminal`, `recevoir`, `envoyer`, `relais`, `version`, dans le même `DEVSKY.exe` | `app/node/main.cpp` |
+| Applications mobiles | Android et iPhone, même protocole que la page web | `mobile/` |
 
-Le nœud réutilise le socle déjà présent dans le dépôt : TLS, sockets, inventaire des processus, codes d'invitation. L'ancien poste SDL3/ImGui (`devlink-desktop`) reste en place et n'a pas été modifié. Les deux programmes ne se parlent pas encore.
+Le nœud réutilise le socle déjà présent dans le dépôt : TLS, sockets, inventaire des processus, codes d'invitation. L'ancien poste SDL3/ImGui (`devlink-desktop`) n'est plus livré : ses sources restent, ses programmes ne sont construits que pour ses tests, et ses anciens exécutables sont rangés dans `out/old/`, pour l'historique seulement.
 
 ## Le mode en ligne
 

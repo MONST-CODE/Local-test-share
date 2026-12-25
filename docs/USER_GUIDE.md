@@ -1,5 +1,7 @@
 # Guide d'utilisation — partager une application web locale
 
+> **Historique : ancien poste DevLink.** Ce document décrit l'ancien poste desktop SDL3/ImGui (`devlink-*`), qui n'est plus livré : le produit est désormais **DEVSKY**, un seul programme `DEVSKY.exe`, décrit dans [`realisation/README.md`](realisation/README.md).
+
 > **Portée réelle :** hôte et invité sous Windows 10/11 x64 (runtime Microsoft Edge
 > WebView2 requis côté hôte, présent par défaut sur Windows 11). Le parcours est
 > qualifié sur **une machine** (vrais exécutables hôte et invité). Le test sur deux
